@@ -6,14 +6,13 @@ from importlib import import_module
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m tool")
-    commands = {"sync", "test", "run", "sdr", "push", "aws-role", "check-consistency", "check-sdr"}
+    commands = {"sync", "test", "run", "sdr", "push", "aws-role", "check-consistency"}
     parser.add_argument("command", choices=sorted(commands))
     command = parser.parse_args(sys.argv[1:2]).command
     del sys.argv[1]
-    if command in {"check-consistency", "check-sdr"}:
+    if command == "check-consistency":
         from .checks import load, sources
-        if command == "check-consistency":
-            load()
+        load()
         sources()
         return
     module = {"aws-role": "tool.aws_role", "push": "trustcenter.stub"}.get(command, "tool." + command)

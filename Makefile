@@ -3,6 +3,6 @@ ENV ?= integration
 export ENV DATE CHECK
 export PATH := $(CURDIR)/.venv/bin:$(PATH)
 
-.PHONY: sync test run sdr push check-sdr
-sync test run sdr push check-sdr:
+.PHONY: sync test run sdr push
+sync test run sdr push:
 	$(PYTHON) -m tool $@

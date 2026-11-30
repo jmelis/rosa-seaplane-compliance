@@ -39,9 +39,8 @@ out/            Current SDR, metrics and private explorer
 |---|---|
 | `make sync` | Refresh FedRAMP data and report changes affecting local checks or text. Review the diff before committing. |
 | `make test` | Test policies, fixtures, schemas, collectors and the runner offline. |
-| `make check-sdr` | Validate the KSI and rule documentation against its schemas and the synced catalog. |
 | `make run` | Collect and evaluate each target. Write a new run with results and findings. |
-| `make sdr` | Build and validate the shared JSON and HTML SDR, daily metrics and private explorer. |
+| `make sdr` | Validate the KSI and rule YAML against the schemas and catalog, then build the shared SDR, daily metrics and private explorer. |
 | `make push` | Copy the latest run and matching SDR to the trust center stub. |
 
 A typical day:

@@ -51,6 +51,6 @@ A KSI with no checks is **Not Implemented**. At least two linked checks, all pas
 
 ## Validate and find missing documentation
 
-Run `make check-sdr` after editing. It flags unknown keys and incorrect types, such as a single string for `gaps`. Both `make test` and `make sdr` run the same check. See the [KSI schema](sdr/schema/ksi.json) and [rule schema](sdr/schema/rule.json) for the accepted fields.
+Run `make sdr` after editing. It validates the YAML before building the report and flags unknown keys and incorrect types, such as a single string for `gaps`. `make test` also runs this validation. See the [KSI schema](sdr/schema/ksi.json) and [rule schema](sdr/schema/rule.json) for the accepted fields.
 
 `make sdr` calculates documentation coverage for every applicable ID. In `out/report.html`, expand **Documentation coverage** on the Overview to see which YAML files are missing or have no text. The KSIs and Rules tabs also filter by documentation status. A nonblank narrative field, KSI gap, or rule evidence description counts as text, including drafts.
