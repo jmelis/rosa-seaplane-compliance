@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -7,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tool import checks, fedramp, history, leaks, sdr
+from tool import checks, fedramp, history, leaks, render, sdr
 
 
 class SDRTests(unittest.TestCase):
@@ -83,3 +84,31 @@ class SDRTests(unittest.TestCase):
                 self.assertIn(str(path), str(caught.exception))
                 self.assertIn(problem, str(caught.exception))
                 path.unlink()
+
+    def test_coverage_reports_missing_and_unwritten_applicable_sources(self):
+        ksi = "sdr/ksi/KSI-CMT-LMC.yaml"
+        rule = "sdr/rules/VDR-TFR-MVX.yaml"
+        (self.root / ksi).write_text("id: KSI-CMT-LMC\nmeasures: '  '\ngaps: ['']\n")
+        (self.root / rule).unlink(missing_ok=True)
+
+        def report():
+            doc, metrics = sdr.build(self.root, [self.run], self.now)
+            html = render.report(self.root, doc, metrics, [self.run], [])
+            payload = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', html)[1])
+            return payload["documentation"]
+
+        initial = report()
+        self.assertEqual(initial["KSI-CMT-LMC"], "No text")
+        self.assertEqual(initial["VDR-TFR-MVX"], "Missing file")
+        (self.root / rule).write_text("id: VDR-TFR-MVX\nowner: team\nreviewed: true\nstatus: Implemented\n")
+        self.assertEqual(report()["VDR-TFR-MVX"], "No text")
+
+        (self.root / ksi).write_text("id: KSI-CMT-LMC\nreviewed: false\ngaps: [Alerting planned for phase B.]\n")
+        (self.root / rule).write_text("id: VDR-TFR-MVX\nreviewed: true\nevidence: [{description: Review log, location: log}]\n")
+        updated = report()
+        self.assertEqual(updated["KSI-CMT-LMC"], "Draft")
+        self.assertEqual(updated["VDR-TFR-MVX"], "Reviewed")
+        with (self.root / "sdr/rules/not-applicable.yaml").open("a") as exclusions:
+            exclusions.write("\nVDR-TFR-MVX: Outside the test scope.\n")
+        (self.root / rule).unlink()
+        self.assertNotIn("VDR-TFR-MVX", report())

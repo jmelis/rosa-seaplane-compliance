@@ -66,6 +66,18 @@ def shared(sdr, metrics):
     return page("Security Decision Record", '<main class="shared-sdr">' + intro + "".join(sections) + "</main>")
 
 
+def documentation_state(entry):
+    if entry is None:
+        return "Missing file"
+    fields = ("measures", "automation", "implementation", "verification", "validation")
+    text = [entry.get(field) or "" for field in fields]
+    text.extend(entry.get("gaps", []))
+    text.extend(item["description"] for item in entry.get("evidence", []))
+    if any(value.strip() for value in text):
+        return "Reviewed" if entry.get("reviewed") else "Draft"
+    return "No text"
+
+
 def report(root, sdr, metrics, runs, alarms):
     data = fedramp.dataset(root)
     entries, exclusions = checks.sources(root)
@@ -74,6 +86,8 @@ def report(root, sdr, metrics, runs, alarms):
     check_days = {key: {d: by_day[d]["checks"].get(key, {}).get("result", "not_run")
                         for d in metrics["days"][-30:] if d in by_day} for key in catalog}
     rules = fedramp.applicable_rules(data, exclusions)
+    ksis = fedramp.ksis(data)
+    documentation = {key: documentation_state(entries.get(key)) for key in (*ksis, *rules)}
     linked = checks.by_requirement(catalog)
     rule_days = {
         rule: {day: history.daily_result(linked[rule], by_day[day]) for day in metrics["days"] if day in by_day}
@@ -81,7 +95,7 @@ def report(root, sdr, metrics, runs, alarms):
     }
     payload = {"sdr": sdr, "metrics": metrics, "run": runs[-1], "alarms": alarms,
                "catalog": catalog, "entries": entries, "exclusions": exclusions, "checkDays": check_days,
-               "ksi": fedramp.ksis(data), "rules": rules, "ruleDays": rule_days}
+               "ksi": ksis, "rules": rules, "ruleDays": rule_days, "documentation": documentation}
     # A denial can contain arbitrary markup, including an HTML script end tag.
     packed = json.dumps(payload, separators=(",", ":")).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
     script = Path(__file__).with_name("report.js").read_text()

@@ -1,6 +1,6 @@
 "use strict";
 const data = JSON.parse(document.querySelector("#data").textContent);
-const { sdr, metrics, run, catalog, entries, rules, ksi } = data;
+const { sdr, metrics, run, catalog, entries, rules, ksi, documentation } = data;
 const main = document.querySelector("main");
 const tabs = [
   "Overview",
@@ -71,13 +71,8 @@ function checksFor(key) {
     catalog[c].requirements.some((r) => r.id === key),
   );
 }
-function textState(key) {
-  const e = entries[key];
-  return !e || !(e.measures || e.implementation)
-    ? "missing"
-    : e.reviewed
-      ? "reviewed"
-      : "draft";
+function sourcePath(tab, id) {
+  return `sdr/${tab === "KSIs" ? "ksi" : "rules"}/${id}.yaml`;
 }
 function result(key) {
   return run.checks[key]?.result || "not_run";
@@ -175,6 +170,20 @@ function overview() {
         card,
       );
   }
+  add("h3", "Documentation coverage");
+  for (const [tab, items] of Object.entries(rows)) {
+    const missing = items.map(row => row[ids[tab]]).filter(id =>
+      ["Missing file", "No text"].includes(documentation[id]));
+    const summary = `${tab} · ${items.length - missing.length} of ${items.length} with text`;
+    if (missing.length) {
+      const panel = disclosure(summary);
+      table(["Source file", "Documentation"], missing.map(id => [
+        link(tab, id, sourcePath(tab, id)), documentation[id],
+      ]), panel);
+    } else {
+      add("p", summary);
+    }
+  }
   add("h3", "Share of KSIs passing · last 30 days");
   const strip = add("div", undefined, main, "strip");
   for (const day of metrics.days.slice(-30)) {
@@ -211,6 +220,7 @@ function listRequirements(tab) {
     [...new Set(Object.values(source).map((r) => r[group]))].sort(),
   );
   const state = selectFilter(filters, "Implementation status", statuses);
+  const docs = selectFilter(filters, "Documentation", ["Missing file", "No text", "Draft", "Reviewed"]);
   const wrapper = add("div");
   function draw() {
     wrapper.replaceChildren();
@@ -222,6 +232,7 @@ function listRequirements(tab) {
         checks = checksFor(id);
       if (
         (state.value && status !== state.value) ||
+        (docs.value && documentation[id] !== docs.value) ||
         (family.value && req[group] !== family.value)
       )
         continue;
@@ -236,9 +247,9 @@ function listRequirements(tab) {
               checks.length + (checks.length < 2 ? " · below 2" : ""),
               c,
               series(metrics.ksis[id].daily, metrics.days.slice(-30)),
-              textState(id),
+              documentation[id],
             ]
-          : [...first, req.ruleset, req.force, textState(id), c],
+          : [...first, req.ruleset, req.force, documentation[id], c],
       );
     }
     table(
@@ -250,14 +261,14 @@ function listRequirements(tab) {
             "Check count",
             "Latest results",
             "Last 30 days",
-            "Text",
+            "Documentation",
           ]
-        : ["Rule", "Name", "Status", "Ruleset", "Force", "Text", "Checks"],
+        : ["Rule", "Name", "Status", "Ruleset", "Force", "Documentation", "Checks"],
       displayed,
       wrapper,
     );
   }
-  family.onchange = state.onchange = draw;
+  family.onchange = state.onchange = docs.onchange = draw;
   draw();
   if (!isKsi) {
     add("h3", "Not applicable");
@@ -280,9 +291,9 @@ function details(tab, id) {
   add(
     "p",
     rows[tab].find((r) => r[ids[tab]] === id)[impl[tab]] +
-      " · Text " +
-      textState(id),
+      " · " + documentation[id],
   );
+  add("p").append(el("code", sourcePath(tab, id)));
   for (const field of isKsi
     ? ["measures", "automation", "validation", "gaps"]
     : ["implementation", "verification", "validation", "evidence"]) {
