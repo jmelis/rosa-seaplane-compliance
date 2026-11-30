@@ -16,3 +16,8 @@ __pycache__/
 
 .envrc
 .venv/
+
+# Immutable runs, generated reports and the local trust center contain private data.
+runs/
+out/
+.trustcenter/
