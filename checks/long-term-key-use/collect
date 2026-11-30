@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CHECK_DIR="${RSC_ROOT}/checks/${RSC_CHECK}"
+source "${RSC_ROOT}/lib/collect.sh"
+rsc_day_window || exit 1
+export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
+regions="$(python3 "${RSC_ROOT}/tool/environment.py" --regions "${RSC_ENV}")"
+
+collect_target() {
+  local account="$1" out="$2" profile
+  profile="${AWS_PROFILE}"
+  python3 "${CHECK_DIR}/iam_key_usage.py" --check "${RSC_CHECK}" --target "${account}" --profile "${profile}" \
+    --date "${DAY_DATE}" --regions "${regions}" >"${out}" || return 1
+}
+
+collect_target "$1" "${RSC_OUT}"
