@@ -31,6 +31,7 @@ def shared(sdr, metrics):
                     sections.append(f"<h3>{field}</h3>{paragraphs(row[prefix+field])}")
             for item in row.get("ksiEvidence", []):
                 sections.append(f"<h3>{escape(item['evidenceDescription'])}</h3>{paragraphs([item['evidenceText']])}")
+                sections.append(paragraphs([f"{item['evidenceType']} · Updated {item['lastUpdated']}"]))
                 if item.get("evidenceLocation"):
                     sections.append(paragraphs([item["evidenceLocation"]]))
             if key in metrics["ksis"]:

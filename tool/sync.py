@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 import yaml
 
-from .fedramp import ROOT, dataset, ksis, rules
+from .fedramp import ROOT, dataset, ksis, rules, statement, name as requirement_name
 
 REPO = "FedRAMP/rules"
 
@@ -76,11 +76,17 @@ def sync(root=ROOT, check=False, download=fetch):
     old = dataset(root) if (source / "rules.json").exists() else {"KSI": {}, "FRR": {}, "info": {}}
     print(f"Dataset {old['info'].get('version', '(none)')} -> {data['info']['version']}")
     changed = set()
-    for load, fields in [(ksis, ("name", "statement")), (rules, ("statement", "force"))]:
+    for load, fields in [(ksis, {"name": requirement_name, "statement": statement}),
+                         (rules, {"statement": statement, "force": lambda row: row.get("force")})]:
         before, after = load(old), load(data)
         for key in sorted(before.keys() | after.keys()):
-            change = ("added" if key not in before else "removed" if key not in after else
-                      ", ".join(f for f in fields if before[key].get(f) != after[key].get(f)))
+            if key not in before:
+                change = "added"
+            elif key not in after:
+                change = "removed"
+            else:
+                change = ", ".join(field for field, read in fields.items()
+                                   if read(before[key]) != read(after[key]))
             if change:
                 print(key, change)
                 changed.add(key)

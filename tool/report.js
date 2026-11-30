@@ -293,7 +293,7 @@ function findings(key) {
   for (const [name, t] of Object.entries(check.targets)) {
     if (t.error) groups.error.push([name, t.error, ""]);
     for (const d of t.denials || []) {
-      const rule = catalog[key].rules[d.rule] || {};
+      const rule = catalog[key]?.rules[d.rule] || {};
       groups[d.kind].push([
         name,
         (rule.title || d.rule) + " · " + d.message,

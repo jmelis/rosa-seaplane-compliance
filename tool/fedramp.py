@@ -13,6 +13,15 @@ def class_c(record):
     return {**record, **record.get("varies_by_class", {}).get("c", {})}
 
 
+def statement(record):
+    """Text of a requirement for the target certification class."""
+    return class_c(record).get("statement")
+
+
+def name(record):
+    return class_c(record)["name"]
+
+
 def ksis(data):
     return {key: {**class_c(indicator), "family": family, "family_name": group["name"]}
             for family, group in data["KSI"].items()
