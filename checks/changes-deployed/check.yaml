@@ -1,60 +1,26 @@
 id: changes-deployed
-title: Every change merged to the default branch on the day evaluated (one UTC day) must have been deployed
-  to the environment by the automated deployment pipeline, the deployment must have succeeded, and the
-  environment must be running the head of the default branch, allowing a short delay for the deployment
-  itself. It confirms that deployments were applied and finished successfully; it does not confirm that
-  the deployed system is healthy afterwards (that is apps-healthy), and the evidence states what
-  was checked.
+title: Deployment of merged changes
 kind: event
 targets: pipelines
 frequency: daily
 requirements:
 - id: KSI-CMT-VTD
-  why: Extends the validation of changes past the merge. It confirms that each merged change was applied
-    to the environment by the automated deployment pipeline, that the pipeline finished successfully (the
-    regional pipeline also waits for the platform API to be live), and that the environment is running
-    the head of the branch. The health of the deployed workloads afterwards, which the pipeline does not
-    wait for, is checked separately (apps-healthy).
-description: '`changes-deployed` covers what happens after the merge. For each deployment pipeline listed
-  under `deployment:` in `environments/<env>.yaml` (names only, plus the repository and branch deployed
-  and an allowed delay), the collector reads the pipeline''s execution history and the Apply step''s exported
-  record (`APPLIED`, `APPLIED_SHA`) through the read-only role, and the repository''s merged pull requests
-  and branch head through `gh`. A merged change counts as deployed when a successful run applied it, or
-  applied a later commit that contains it (the pipelines run in superseded mode, so a newer run can overtake
-  an older one); the policy denies a change that was never deployed within the allowed delay, a head that
-  is not deployed, a latest run that failed and was not recovered or is stuck, and an applied record that
-  contradicts the run''s status. A run that failed and was later recovered is kept in the evidence but
-  is not a violation. It shows that deployments were applied and finished, **not** that what was deployed
-  is healthy afterwards: nothing in the pipelines waits for that, which is why `apps-healthy` exists.'
+  why: Verifies that merged changes reached the environment through a successful deployment.
+description: GitHub merge commits are matched to successful CodePipeline runs. A later run can satisfy a merge
+  if it applied a commit containing that change. The check also compares the deployed revision with the branch
+  head.
 limits:
-- only the deployment pipelines of the selected environment are examined; a change deployed some other
-  way is not seen
-- it shows that the pipeline applied each merged change and finished successfully, not that the deployed
-  system is healthy afterwards (the health of the deployed applications is checked separately, by apps-healthy)
-- a run that failed and was later followed by a successful run of the same or a later commit is recorded
-  as recovered and is not a violation by itself
-- the pipelines run in superseded mode, so a change can be deployed by a later run that contains it; this
-  is checked with the commit history, for a bounded number of later runs
-- commits pushed straight to the branch are not pull requests, so only the head of the branch is checked
-  for them
-- the optional pre-merge end-to-end test is a separate signal and is not measured here
-- The pipeline itself does not wait for the deployed applications to become healthy. The management pipeline
-  waits for nothing after bootstrapping the deployment tool, and the regional pipeline waits only for
-  the platform API to be live. Whether the applications are healthy afterwards is read separately, from
-  the deployment tool's metrics, by apps-healthy.
-- Execution history is read up to 30 pages of 100 runs and merged pull requests up to 20 pages of 50.
-  Collection is marked incomplete, never silently truncated, past either cap.
-- A merged change counts as deployed if one of the first three successful runs after it applied it, or
-  applied a commit that contains it. One deployed only by a later run than that is reported as not deployed.
-- Only the changes merged on the one UTC day collected (default yesterday, RSC_DATE) are examined; a day
-  with no merge passes. Runs are read from the start of that day up to the collection time, since a change
-  merged late is deployed after the day ends.
-- Time is judged against the collection's own timestamp and an allowed lag set in the environment configuration.
-  A change or head newer than the lag is not judged yet; a backfilled day is judged as of the day it is
-  collected.
-- The head of the branch and the latest run describe the state at collection time, even when collecting an older event day.
-- The applied record is the pipeline's own export. If it is absent on a successful run, that run is taken
-  to have applied its source commit, which the build itself asserts.
+- Coverage includes configured pipelines and one UTC day of merges. Direct pushes are checked only through
+  the branch head. A day with no merges has no merged changes to verify.
+- Runs are read through collection time. Backfills use the current branch head and latest run. Changes within
+  the configured deployment delay can still be pending.
+- Execution history is capped at 30 pages of 100 runs and merge history at 20 pages of 50 PRs. Reaching either
+  cap with more history to read makes coverage incomplete.
+- Ancestry checks consider up to three later successful runs per change. A later deployment outside that search
+  can be missed.
+- A successful legacy run without an Apply record uses its source commit, based on the pipeline’s build assertion.
+  A later successful deployment can recover a failed run.
+- Application health and optional pre-merge end-to-end tests are outside this check.
 rules:
   deployment.collection-incomplete:
     kind: incomplete

@@ -1,6 +1,6 @@
 "use strict";
 const data = JSON.parse(document.querySelector("#data").textContent);
-const { sdr, metrics, run, catalog, entries, rules, ksi } = data;
+const { sdr, metrics, run, catalog, entries, rules, ksi, documentation } = data;
 const main = document.querySelector("main");
 const tabs = [
   "Overview",
@@ -40,6 +40,29 @@ function add(tag, value, parent = main, cls) {
   parent.append(node);
   return node;
 }
+// Catalog prose supports inline code and emphasis. All content stays in text nodes.
+function prose(text) {
+  const span = el("span");
+  for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)) {
+    if (part.length > 2 && part.startsWith("`") && part.endsWith("`"))
+      span.append(el("code", part.slice(1, -1)));
+    else if (part.length > 4 && part.startsWith("**") && part.endsWith("**"))
+      span.append(el("strong", part.slice(2, -2)));
+    else span.append(part);
+  }
+  return span;
+}
+function disclosure(label) {
+  const panel = add("details");
+  add("summary", label, panel);
+  return panel;
+}
+function detailHeading(tab, key, title) {
+  main.classList.add("reading");
+  const path = add("p", undefined, main, "detail-path");
+  path.append(link(tab), " / ", el("code", key));
+  add("h2", title, main, "detail-title");
+}
 function chip(word) {
   return el("span", word.replace("_", " "), "chip");
 }
@@ -48,13 +71,8 @@ function checksFor(key) {
     catalog[c].requirements.some((r) => r.id === key),
   );
 }
-function textState(key) {
-  const e = entries[key];
-  return !e || !(e.measures || e.implementation)
-    ? "missing"
-    : e.reviewed
-      ? "reviewed"
-      : "draft";
+function sourcePath(tab, id) {
+  return `sdr/${tab === "KSIs" ? "ksi" : "rules"}/${id}.yaml`;
 }
 function result(key) {
   return run.checks[key]?.result || "not_run";
@@ -70,9 +88,9 @@ function series(values, days, calendar = false) {
   }
   return strip;
 }
-function legend() {
+function legend(states = ["pass", "fail", "unknown", "not_run"]) {
   const box = add("p", undefined, main, "legend");
-  for (const state of ["pass", "fail", "unknown", "not_run"])
+  for (const state of states)
     box.append(el("i", undefined, "cell " + state), state.replace("_", " "));
 }
 function table(headers, values, parent = main) {
@@ -152,6 +170,20 @@ function overview() {
         card,
       );
   }
+  add("h3", "Documentation coverage");
+  for (const [tab, items] of Object.entries(rows)) {
+    const missing = items.map(row => row[ids[tab]]).filter(id =>
+      ["Missing file", "No text"].includes(documentation[id]));
+    const summary = `${tab} · ${items.length - missing.length} of ${items.length} with text`;
+    if (missing.length) {
+      const panel = disclosure(summary);
+      table(["Source file", "Documentation"], missing.map(id => [
+        link(tab, id, sourcePath(tab, id)), documentation[id],
+      ]), panel);
+    } else {
+      add("p", summary);
+    }
+  }
   add("h3", "Share of KSIs passing · last 30 days");
   const strip = add("div", undefined, main, "strip");
   for (const day of metrics.days.slice(-30)) {
@@ -188,6 +220,7 @@ function listRequirements(tab) {
     [...new Set(Object.values(source).map((r) => r[group]))].sort(),
   );
   const state = selectFilter(filters, "Implementation status", statuses);
+  const docs = selectFilter(filters, "Documentation", ["Missing file", "No text", "Draft", "Reviewed"]);
   const wrapper = add("div");
   function draw() {
     wrapper.replaceChildren();
@@ -199,6 +232,7 @@ function listRequirements(tab) {
         checks = checksFor(id);
       if (
         (state.value && status !== state.value) ||
+        (docs.value && documentation[id] !== docs.value) ||
         (family.value && req[group] !== family.value)
       )
         continue;
@@ -213,9 +247,9 @@ function listRequirements(tab) {
               checks.length + (checks.length < 2 ? " · below 2" : ""),
               c,
               series(metrics.ksis[id].daily, metrics.days.slice(-30)),
-              textState(id),
+              documentation[id],
             ]
-          : [...first, req.ruleset, req.force, textState(id), c],
+          : [...first, req.ruleset, req.force, documentation[id], c],
       );
     }
     table(
@@ -227,14 +261,14 @@ function listRequirements(tab) {
             "Check count",
             "Latest results",
             "Last 30 days",
-            "Text",
+            "Documentation",
           ]
-        : ["Rule", "Name", "Status", "Ruleset", "Force", "Text", "Checks"],
+        : ["Rule", "Name", "Status", "Ruleset", "Force", "Documentation", "Checks"],
       displayed,
       wrapper,
     );
   }
-  family.onchange = state.onchange = draw;
+  family.onchange = state.onchange = docs.onchange = draw;
   draw();
   if (!isKsi) {
     add("h3", "Not applicable");
@@ -245,33 +279,32 @@ function details(tab, id) {
   const isKsi = tab === "KSIs",
     req = (isKsi ? ksi : rules)[id],
     entry = entries[id] || {};
-  add("h2", req.name);
+  detailHeading(tab, id, req.name);
   add("p", req.statement || "No Class C statement.");
-  if (req.following_information)
-    add(
-      "pre",
-      typeof req.following_information === "string"
-        ? req.following_information
-        : JSON.stringify(req.following_information, null, 2),
-    );
+  if (Array.isArray(req.following_information) && req.following_information.every(v => typeof v === "string")) {
+    const list = add("ol");
+    for (const item of req.following_information) add("li", item, list);
+  } else if (req.following_information) {
+    add("pre", typeof req.following_information === "string"
+      ? req.following_information : JSON.stringify(req.following_information, null, 2));
+  }
   add(
     "p",
     rows[tab].find((r) => r[ids[tab]] === id)[impl[tab]] +
-      " · Text " +
-      textState(id),
+      " · " + documentation[id],
   );
+  add("p").append(el("code", sourcePath(tab, id)));
   for (const field of isKsi
     ? ["measures", "automation", "validation", "gaps"]
     : ["implementation", "verification", "validation", "evidence"]) {
-    add("h3", field[0].toUpperCase() + field.slice(1));
     const value = entry[field];
-    if (Array.isArray(value))
-      for (const v of value)
-        add(
-          "p",
-          typeof v === "string" ? v : v.description + " · " + v.location,
-        );
-    else add("p", value || "Not yet written.");
+    if (!value?.length) continue;
+    add("h3", field[0].toUpperCase() + field.slice(1));
+    if (Array.isArray(value)) {
+      const list = add("ul");
+      for (const item of value)
+        add("li", undefined, list).append(prose(typeof item === "string" ? item : item.description + " · " + item.location));
+    } else add("p").append(prose(value));
   }
   for (const key of checksFor(id)) {
     add("h3").append(link("Checks", key));
@@ -284,7 +317,7 @@ function details(tab, id) {
     main.append(series(metrics.ksis[id].daily, metrics.days, true));
   }
 }
-function findings(key) {
+function findings(key, showCheckName = true) {
   const check = run.checks[key];
   if (!check) return;
   const groups = { violation: [], incomplete: [], error: [] };
@@ -297,54 +330,80 @@ function findings(key) {
       groups[d.kind].push([
         name,
         (rule.title || d.rule) + " · " + d.message,
-        rule.fix || "",
+        prose(rule.fix || ""),
       ]);
     }
   }
   for (const [kind, items] of Object.entries(groups))
     if (items.length) {
-      add("h3", key + " · " + kind);
-      table(["Target", "Finding", "Fix"], items);
+      const heading = { violation: "Violations", incomplete: "Incomplete evidence", error: "Collection errors" }[kind];
+      add("h3", showCheckName ? key + " · " + heading : heading);
+      if (kind === "error") table(["Target", "Error"], items.map(([name, message]) => [name, message]));
+      else table(["Target", "Finding", "Fix"], items);
     }
 }
 function checkDetail(key) {
   const check = catalog[key];
-  add("h2", check.title);
-  add("p", check.description);
-  add("p", check.kind + " · " + check.targets + " · " + check.frequency);
-  add("h3", "Requirements");
-  for (const r of check.requirements)
-    add("p").append(link(ksi[r.id] ? "KSIs" : "Rules", r.id), " · " + r.why);
-  add("h3", "Limits");
-  const ul = add("ul");
-  for (const line of check.limits) add("li", line, ul);
-  table(
-    ["Rule", "Kind", "Title", "Fix"],
-    Object.entries(check.rules).map(([k, r]) => [k, r.kind, r.title, r.fix]),
-  );
+  detailHeading("Checks", key, check.title);
+  add("p", undefined, main, "lede").append(prose(check.description));
+  const meta = add("p", undefined, main, "check-meta");
+  const status = chip(result(key));
+  status.dataset.result = result(key);
+  meta.append(status, check.frequency + " · " + check.targets + " · " + check.kind + " check");
+  for (const r of check.requirements) {
+    const mapping = add("p", undefined, main, "mapping");
+    mapping.append(link(ksi[r.id] ? "KSIs" : "Rules", r.id), " ", prose(r.why));
+  }
   add("h3", "Latest results");
   targetTable(key);
-  findings(key);
-  add("p", "checks/" + key + "/collect · checks/" + key + "/policy.rego");
+  findings(key, false);
   add("h3", "Last 30 days");
   main.append(series(data.checkDays[key], metrics.days.slice(-30)));
+  legend(["pass", "fail", "incomplete", "error", "not_run"]);
+  const limits = disclosure("Coverage limits (" + check.limits.length + ")");
+  const list = add("ul", undefined, limits);
+  for (const line of check.limits) add("li", undefined, list).append(prose(line));
+  const reference = disclosure("Policy rules (" + Object.keys(check.rules).length + ")");
+  table(
+    ["Rule", "Kind", "Finding", "Fix"],
+    Object.entries(check.rules).map(([k, r]) => [el("code", k), r.kind, r.title, prose(r.fix)]),
+    reference,
+  );
+  add("p", undefined, reference).append(el("code", "checks/" + key + "/collect"), " · ", el("code", "checks/" + key + "/policy.rego"));
 }
 function historyTab() {
-  const scale = selectFilter(main, "Window", ["30 days", "365 days"]);
+  const filters = add("div", undefined, main, "filters");
+  const group = add("fieldset", undefined, filters, "history-group");
+  add("legend", "Requirements", group);
+  let tab = "KSIs";
+  for (const [value, label] of [["KSIs", "KSIs"], ["Rules", "FedRAMP rules"]]) {
+    const choice = add("label", undefined, group);
+    const radio = add("input", undefined, choice);
+    radio.type = "radio";
+    radio.name = "history-type";
+    radio.value = value;
+    radio.checked = value === tab;
+    choice.append(label);
+    radio.onchange = () => {
+      tab = value;
+      draw();
+    };
+  }
+  const scale = selectFilter(filters, "Window", ["30 days", "365 days"]);
   scale.remove(0);
   legend();
   const grid = add("div");
   function draw() {
     grid.replaceChildren();
     const days = metrics.days.slice(-parseInt(scale.value, 10));
-    table(
-      ["KSI", days[0] + " through " + days.at(-1)],
-      Object.entries(metrics.ksis).map(([k, m]) => [
-        link("KSIs", k),
-        series(m.daily, days),
-      ]),
-      grid,
-    );
+    const isKsi = tab === "KSIs";
+    const values = rows[tab].map(row => {
+      const id = row[ids[tab]];
+      const daily = isKsi ? metrics.ksis[id].daily : data.ruleDays[id];
+      return [link(tab, id), (isKsi ? ksi : rules)[id].name,
+              daily ? series(daily, days) : "No linked checks"];
+    });
+    table([isKsi ? "KSI" : "Rule", "Name", days[0] + " through " + days.at(-1)], values, grid);
   }
   scale.onchange = draw;
   draw();
@@ -363,11 +422,11 @@ function render() {
     nav.append(a);
   }
   main.replaceChildren();
-  add("h2", key || tab);
-  if (key && rows[tab]?.some((r) => r[ids[tab]] === key)) details(tab, key);
-  else if (key && tab === "Checks" && Object.hasOwn(catalog, key))
-    checkDetail(key);
-  else if (rows[tab]) listRequirements(tab);
+  main.classList.remove("reading");
+  if (key && rows[tab]?.some((r) => r[ids[tab]] === key)) return details(tab, key);
+  if (key && tab === "Checks" && Object.hasOwn(catalog, key)) return checkDetail(key);
+  add("h2", tab);
+  if (rows[tab]) listRequirements(tab);
   else if (tab === "Checks")
     table(
       ["Check", "Title", "Kind", "Targets", "Latest results"],
@@ -382,7 +441,7 @@ function render() {
       ]),
     );
   else if (tab === "Findings") {
-    Object.keys(run.checks).forEach(findings);
+    Object.keys(run.checks).forEach(key => findings(key));
     if (main.children.length === 1) add("p", "No findings in the latest run.");
   } else if (tab === "History") historyTab();
   else if (tab === "SDR JSON") add("pre", JSON.stringify(sdr, null, 2));

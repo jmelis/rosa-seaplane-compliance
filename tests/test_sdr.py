@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -7,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tool import checks, fedramp, history, leaks, sdr
+from tool import checks, fedramp, history, leaks, render, sdr
 
 
 class SDRTests(unittest.TestCase):
@@ -64,3 +65,50 @@ class SDRTests(unittest.TestCase):
         check["requirements"].append({"id":rule,"why":"Fixture mapping."})
         p.write_text(yaml.safe_dump(check))
         self.assertEqual(status(built()), "Implemented")
+
+    def test_source_schema_reports_the_file_and_invalid_field(self):
+        for folder, key, fields, problem in [
+            ("ksi", "KSI-CMT-VTD", "meausres: example", "meausres"),
+            ("ksi", "KSI-CMT-VTD", "reviewed: 'false'", "$.reviewed"),
+            ("ksi", "KSI-CMT-VTD", "gaps: pending", "$.gaps"),
+            ("ksi", "KSI-CMT-VTD", "implementation: example", "implementation"),
+            ("rules", "VDR-TFR-MVX", "status: Done", "$.status"),
+            ("rules", "VDR-TFR-MVX", "automation: example", "automation"),
+            ("rules", "VDR-TFR-MVX", "evidence: [{description: Procedure}]", "location"),
+        ]:
+            with self.subTest(fields=fields):
+                path = self.root / "sdr" / folder / f"{key}.yaml"
+                path.write_text(f"id: {key}\n{fields}\n")
+                with self.assertRaises(ValueError) as caught:
+                    checks.sources(self.root)
+                self.assertIn(str(path), str(caught.exception))
+                self.assertIn(problem, str(caught.exception))
+                path.unlink()
+
+    def test_coverage_reports_missing_and_unwritten_applicable_sources(self):
+        ksi = "sdr/ksi/KSI-CMT-LMC.yaml"
+        rule = "sdr/rules/VDR-TFR-MVX.yaml"
+        (self.root / ksi).write_text("id: KSI-CMT-LMC\nmeasures: '  '\ngaps: ['']\n")
+        (self.root / rule).unlink(missing_ok=True)
+
+        def report():
+            doc, metrics = sdr.build(self.root, [self.run], self.now)
+            html = render.report(self.root, doc, metrics, [self.run], [])
+            payload = json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', html)[1])
+            return payload["documentation"]
+
+        initial = report()
+        self.assertEqual(initial["KSI-CMT-LMC"], "No text")
+        self.assertEqual(initial["VDR-TFR-MVX"], "Missing file")
+        (self.root / rule).write_text("id: VDR-TFR-MVX\nowner: team\nreviewed: true\nstatus: Implemented\n")
+        self.assertEqual(report()["VDR-TFR-MVX"], "No text")
+
+        (self.root / ksi).write_text("id: KSI-CMT-LMC\nreviewed: false\ngaps: [Alerting planned for phase B.]\n")
+        (self.root / rule).write_text("id: VDR-TFR-MVX\nreviewed: true\nevidence: [{description: Review log, location: log}]\n")
+        updated = report()
+        self.assertEqual(updated["KSI-CMT-LMC"], "Draft")
+        self.assertEqual(updated["VDR-TFR-MVX"], "Reviewed")
+        with (self.root / "sdr/rules/not-applicable.yaml").open("a") as exclusions:
+            exclusions.write("\nVDR-TFR-MVX: Outside the test scope.\n")
+        (self.root / rule).unlink()
+        self.assertNotIn("VDR-TFR-MVX", report())

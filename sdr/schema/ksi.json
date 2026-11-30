@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KSI documentation",
+  "type": "object",
+  "required": ["id"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string" },
+    "owner": { "type": "string" },
+    "reviewed": { "type": "boolean" },
+    "measures": { "type": ["string", "null"] },
+    "automation": { "type": ["string", "null"] },
+    "validation": { "type": ["string", "null"] },
+    "gaps": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -1,10 +1,21 @@
 """Load check folders and validate their contracts against the current dataset."""
+import json
 import os
 import re
+from collections import defaultdict
 
 import yaml
+from jsonschema import Draft202012Validator
 
 from .fedramp import ROOT, dataset, ksis, rules
+
+
+def by_requirement(catalog):
+    linked = defaultdict(dict)
+    for key, check in catalog.items():
+        for item in check["requirements"]:
+            linked[item["id"]][key] = item["why"]
+    return linked
 
 
 def load(root=ROOT):
@@ -53,15 +64,30 @@ def sources(root=ROOT):
     data = dataset(root)
     entries = {}
     exclusions = {}
-    for group, records in [("ksi", ksis(data)), ("rules", rules(data))]:
+    for group, records, schema in [("ksi", ksis(data), "ksi.json"), ("rules", rules(data), "rule.json")]:
+        validator = Draft202012Validator(json.loads((ROOT / "sdr/schema" / schema).read_text()))
         for path in sorted((root / "sdr" / group).glob("*.yaml")):
-            entry = yaml.safe_load(path.read_text()) or {}
+            try:
+                entry = yaml.safe_load(path.read_text())
+            except yaml.YAMLError as error:
+                raise ValueError(f"{path}: {error}") from error
             if path.name == "not-applicable.yaml" and group == "rules":
-                if any(key not in records or not isinstance(reason, str) or not reason.strip() for key, reason in entry.items()):
-                    raise ValueError(f"invalid rule exclusion in {path}")
+                if entry is None:
+                    entry = {}
+                if not isinstance(entry, dict):
+                    raise ValueError(f"{path}: expected a mapping of rule IDs to reasons")
+                for key, reason in entry.items():
+                    if key not in records:
+                        raise ValueError(f"{path}: unknown rule ID {key!r}")
+                    if not isinstance(reason, str) or not reason.strip():
+                        raise ValueError(f"{path}: {key} needs a reason for exclusion")
                 exclusions = entry
-            elif path.stem != entry.get("id") or path.stem not in records:
-                raise ValueError(f"invalid SDR entry id in {path}")
-            else:
-                entries[path.stem] = entry
+                continue
+            for error in validator.iter_errors(entry):
+                raise ValueError(f"{path}: {error.json_path}: {error.message}")
+            if entry["id"] != path.stem:
+                raise ValueError(f"{path}: id must match filename ({path.stem})")
+            if path.stem not in records:
+                raise ValueError(f"{path}: unknown {group} ID in the synced catalog")
+            entries[path.stem] = entry
     return entries, exclusions
