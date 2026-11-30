@@ -1,0 +1,34 @@
+id: no-long-term-keys
+title: No non-human principal (service or automation identity) in an in-scope account may hold an active
+  long-term credential.
+kind: state
+targets: accounts
+frequency: daily
+requirements:
+- id: KSI-IAM-SNU
+  why: 'Inventories every principal in the in-scope accounts and reports any that holds an active long-term
+    credential. This is the configuration half of securing non-user authentication: services should authenticate
+    with short-lived credentials, so a standing key is the thing to find.'
+description: This check reads the IAM credential report and denies any principal holding an active long-term
+  access key.
+limits:
+- The credential report is a snapshot of when it was generated. A key created and deleted between two
+  runs is never seen.
+- Only the root user and IAM users are inventoried. Roles, federated identities and other kinds of principal
+  are not.
+- Only access keys are recorded. Console passwords, MFA devices, SSH keys and service-specific credentials
+  are not.
+- Only the accounts of the selected environment are examined.
+- Long-term credentials outside AWS (source-control tokens, cluster service accounts) are outside this
+  check; the KSI is therefore reported as partly implemented.
+rules:
+  credentials.inventory-incomplete:
+    kind: incomplete
+    title: The credential inventory was incomplete
+    fix: Re-run the collection; the credential report did not complete or could not be read for this account.
+  credentials.long-term-active:
+    kind: violation
+    title: An account principal holds an active long-term credential
+    fix: Replace the long-term access key with short-lived credentials (a role assumed with temporary
+      credentials, or workload identity federation) and delete the key. Until it is removed this stays
+      a finding.
