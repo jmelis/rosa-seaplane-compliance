@@ -2,6 +2,8 @@
 
 This repository builds the Security Decision Record (SDR) for ROSA Seaplane's FedRAMP 20x Class C submission. It collects read-only evidence, evaluates it with Rego, and records what is still missing. A local trust center stub stores private runs and shared reports.
 
+For local setup, see [INSTALL.md](INSTALL.md). To document a KSI or FedRAMP rule, see [SDR.md](SDR.md).
+
 ## Five concepts
 
 | Concept | Meaning | Location |
@@ -51,24 +53,6 @@ make push
 
 The default environment is `integration`. Use `ENV=stage` to select stage, `CHECK=merges-approved` for one check, or `DATE=YYYY-MM-DD` to select the UTC event day. State checks observe the present. The SDR uses the most recently started run, including a partial run. An omitted check shows as not run. Use `python -m tool sync --check` for a read-only upstream comparison.
 
-## One-time setup
-
-Install Python, Go, `gh`, `jq`, the AWS CLI and `uv`. Add Go's binary directory to your path.
-
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-go install github.com/open-policy-agent/conftest@v0.71.1
-go install cuelang.org/go/cmd/cue@v0.17.1
-uv venv --python 3.12 ~/.local/share/rsc-prowler
-uv pip install --python ~/.local/share/rsc-prowler/bin/python "prowler==5.52.0"
-export RSC_PROWLER="$HOME/.local/share/rsc-prowler/bin/prowler"
-make test
-```
-
-For live collection, keep sibling checkouts at `../rosa-seaplane` and `../rosa-seaplane-internal`. Set a read-only `GITHUB_TOKEN` and obtain a Kerberos ticket with `kinit`. See [credentials](docs/credentials.md).
-
 ## Add a check
 
 1. Create `checks/<id>/check.yaml` with a neutral title, requirements, rules and limits.
@@ -77,23 +61,6 @@ For live collection, keep sibling checkouts at `../rosa-seaplane` and `../rosa-s
 4. Describe the evidence in `schema.cue`. Write the guarded policy in `policy.rego`.
 5. Add Rego tests, pass and fail fixtures, and collector tests with fake services.
 6. Run `make test`, then `make run CHECK=<id>` with credentials. See [adding a check](docs/adding-a-check.md).
-
-## Document a KSI or FedRAMP rule
-
-`make sdr` generates a record for every KSI and applicable FedRAMP rule in the synced catalog, even when the team has yet to document it. To explain how Seaplane addresses a requirement, choose its existing ID and create or update the matching YAML file. The filename and the file's `id` field must match.
-
-| Requirement | Where to write | What to document |
-|---|---|---|
-| KSI | `sdr/ksi/<id>.yaml`, for example [KSI-IAM-SNU](sdr/ksi/KSI-IAM-SNU.yaml) | `measures`, `automation`, `validation` and `gaps` |
-| FedRAMP rule | `sdr/rules/<id>.yaml` | `implementation`, `verification`, `validation`, optional document evidence and a manual `status` for rules without checks |
-
-Include the team `owner` and `reviewed` flag. A draft can start with just its `id`. Leave unwritten text empty. The builder labels draft text and leaves assessor fields empty.
-
-Run `make check-sdr` after editing. It flags unknown keys and incorrect types, such as a single string for `gaps`. Both `make test` and `make sdr` run the same check. See the [KSI schema](sdr/schema/ksi.json) and [rule schema](sdr/schema/rule.json) for the accepted fields.
-
-`make sdr` calculates documentation coverage for every applicable ID. In `out/report.html`, expand **Documentation coverage** on the Overview to see which YAML files are missing or have no text. The KSIs and Rules tabs also filter by documentation status. A nonblank narrative field, KSI gap, or rule evidence description counts as text, including drafts.
-
-A KSI with no checks is **Not Implemented**. At least two linked checks, all passing in the latest run, and no declared gaps yield **Implemented**. Other checked KSIs are **Partially Implemented**. A rule with linked checks is **Implemented** when every linked check passes. Document rule exclusions and their reasons in [not-applicable.yaml](sdr/rules/not-applicable.yaml).
 
 ## Repository rules
 
