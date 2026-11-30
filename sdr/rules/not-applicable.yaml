@@ -1,0 +1,11 @@
+# Proposed exclusions for owner review.
+FRC-APS-ATO: Applies to a Rev5 agency authorization.
+FRC-CCL-DCC: Applies when an existing offering changes class. Seaplane is a new offering.
+FRC-CCL-DNP: Applies when an existing offering changes class. Seaplane is a new offering.
+FRC-CCL-UCC: Applies when an existing offering changes class. Seaplane is a new offering.
+FRC-CLA-ASF: Applies only to Class A offerings.
+FRC-CLA-EAM: Applies only to Class A offerings.
+FRC-CLA-IVV: Applies only to Class A offerings.
+FRC-CLA-MFR: Applies only to Class A offerings.
+FRC-CLA-OFR: Applies only to Class A offerings.
+FRC-CLA-RFR: Applies only to Class A offerings.
