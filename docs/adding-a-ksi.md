@@ -1,12 +1,12 @@
 # Adding a KSI
 
 A playbook for an engineer who is new to compliance and has only this repo. Read the
-README glossary first ("Terms you'll meet"). The list of what is left to build is
+[glossary](glossary.md) first. The list of what is left to build is
 [ksi-backlog.md](ksi-backlog.md).
 
 ## What "done" means
 
-`make coverage` gives each in-phase KSI a state:
+`make report` gives each in-phase KSI a state:
 
 | State | Meaning |
 | :-- | :-- |
@@ -41,7 +41,7 @@ Do the README's one-time setup. For AWS targets you also need a valid Kerberos t
 
 ```bash
 jq '.KSI.IAM.indicators["KSI-IAM-SNU"]' mappings/vendor/fedramp/fedramp-consolidated-rules.json   # statement, related controls
-make coverage KSI=KSI-IAM-SNU                                                                     # state, open controls, next steps
+make report KSI=KSI-IAM-SNU                                                                       # state, open controls, next steps
 ```
 
 - The **statement** is the outcome you must prove. Design measures for *it*; the related
@@ -104,7 +104,7 @@ State honestly in the AR text what it cannot see (for example, "a credential del
 the window is outside what it can see"). A new domain also needs both of its files listed under
 `gemara.sources` in [complypack.yaml](../complypack.yaml) (complypack has no glob support;
 `tests/python/test_render_config.py` fails if one is missing) and a `schemas:` entry for each
-new platform schema (section 5). `.complytime/complytime.yaml` is generated from the domains (`make config`),
+new platform schema (section 5). `.complytime/complytime.yaml` is generated from the domains (`make run`),
 so it needs no edit.
 
 Check the catalog reads well: `complypack requirements --catalog RSC.IAM.CTRL --config complypack.yaml --format text`.
@@ -197,7 +197,7 @@ with_rule(id, text) := sprintf("%s [rule: %s]", [text, id])
 
 Guard every rule on `applies`. `tests/run.sh` reads these lines with `sed`, so keep the format
 exactly: the `# platform:` name must equal the schema file's name (`schemas/<platform>.cue`),
-and the `applies` line must end with the quoted AR id (no trailing comment). `make trace`
+and the `applies` line must end with the quoted AR id (no trailing comment). `make report`
 also fails if the `# schema:` header does not point at an existing file.
 
 - **Empty or incomplete evidence must fail**, and zero items is valid only when the collection
@@ -251,13 +251,12 @@ found within these limits". `tests/python/test_findings_rules.py` fails if an AR
 ## 10. Verify
 
 ```bash
-make test && make validate     # Rego, fixtures vs schemas, Python tests, account-ID guard; cue vet of catalogs and mappings
-make publish-policy publish-complypack   # republish after any control, policy or Rego change
-make run-local                 # collect and scan (RSC_ENV=integration by default)
-make coverage KSI=KSI-XXX-YYY  # 2 methods? targets all reached? open controls?
-make findings                  # what the checks found, what is incomplete, gaps and limits
+make test                         # Rego, fixtures vs schemas, Python tests, account-ID guard; cue vet of catalogs and mappings
+make publish                      # republish after any control, policy or Rego change
+make run                          # collect and scan (RSC_ENV=integration by default)
+make report KSI=KSI-XXX-YYY       # 2 methods? targets all reached? open controls? Also writes the findings and the viewer:
+                                  #   output/findings.md (found, incomplete, gaps, limits); output/sdr/index.html (the AR page)
 make why AR=RSC.XXX.CTRLnn.ARnn   # per-target denials for one AR
-make sdr-view                  # open output/sdr/index.html: the AR page, the Findings tab
 ```
 
 Also: no 12-digit number or account ARN anywhere tracked (`tests/python/test_no_account_ids.py`),

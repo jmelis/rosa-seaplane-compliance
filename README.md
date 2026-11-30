@@ -6,7 +6,8 @@ first being FedRAMP Class C). New controls will be added through iteration.
 To run the verification and diagnose a failure, jump to
 [Run the verification and understand a failure](#run-the-verification-and-understand-a-failure).
 To add or pick up a KSI, read the playbook [docs/adding-a-ksi.md](docs/adding-a-ksi.md) and the
-[backlog of remaining KSIs](docs/ksi-backlog.md).
+[backlog of remaining KSIs](docs/ksi-backlog.md). Terms are defined in [docs/glossary.md](docs/glossary.md),
+and what each check reads and decides is in [docs/checks.md](docs/checks.md).
 
 It is built on [Gemara](https://github.com/gemaraproj/gemara)'s layered model: a
 control is written once, in a certification-neutral way, and each certification is
@@ -21,107 +22,6 @@ The pieces map onto Gemara's layers, called out below as L2 through L5. L2 and L
 are authored here, L4 is run with complyctl, and L5 is collected. The
 MappingDocument ties the controls to each certification's requirement IDs.
 
-## Terms you'll meet
-
-Roughly in the order you run into them. If a name in the output means nothing to
-you, look here first.
-
-**The compliance frame**
-
-- **FedRAMP:** the US federal program that authorizes cloud services for
-  government use. **20x** is its newer path: instead of writing documents about
-  controls, a provider proves security with automated, machine-checkable evidence.
-  **Class C** is the 20x certification tier this project targets. It needs at
-  least 2 automated checks per KSI, and a daily history of results.
-- **KSI (Key Security Indicator):** a security outcome FedRAMP 20x asks you to
-  demonstrate, e.g. `KSI-CMT-VTD` ("Persistent testing and validation of changes
-  throughout deployment is automated"). There are 46. The ID is
-  `KSI-<family>-<abbreviation>` (`CMT` = Change Management). A KSI is a claim; it
-  is proven by evidence from ARs.
-- **NIST SP 800-53 and control IDs:** a US government catalog of security
-  controls, grouped into families with a two-letter prefix: `cm` Configuration
-  Management, `au` Audit and Accountability, `ac` Access Control, `ia`
-  Identification and Authentication, `ir` Incident Response, `si` System and
-  Information Integrity. `cm-3` is the control "Configuration Change Control"
-  (changes are reviewed, approved and tracked). `cm-3.2` is its second
-  enhancement, "testing, validation and documentation of changes"; the same ID is
-  written `CM-03 (02)` in our mapping files, and `scripts/fedramp_data.py`
-  converts between them. On the 20x path 800-53 is reference material, not a
-  requirement: each KSI lists **related controls** so you can check you did not
-  miss an angle.
-- **Control status per KSI:** a related control is **addressed** when one of our
-  ARs that serves the KSI maps to it, **inherited** or **not-applicable** when
-  the KSI record says so with a rationale, and **open** otherwise. It is a
-  property of the pair (KSI, control): `cm-3` can be addressed for one KSI and
-  open for another.
-- **SDR (Security Decision Record):** the document FedRAMP 20x asks for, in JSON
-  and human-readable form: per KSI, what is measured, how often, why the
-  measurement is trustworthy, and the evidence. `make sdr` generates it.
-
-**What this repo calls things**
-
-- **Control and control domain:** a **control** states something that must be
-  true, in certification-neutral language (e.g. `RSC.CMT.CTRL01`, reviewed and
-  validated changes to the default branch). A **control domain** is a subject-area
-  grouping, one directory under `gemara/`. `RSC` is the project prefix on every ID.
-- **AR (Assessment Requirement):** one testable condition under a control, e.g.
-  `RSC.CMT.CTRL01.AR01` (the merge gate is configured and enforced) or `AR02`
-  (every merged PR respected it). ARs are the unit of work: each has a check.
-- **KSI record:** the small hand-written file per KSI
-  (`mappings/fedramp-20x/ksi/<KSI>.yaml`) holding what cannot be derived: the
-  explanations for the SDR (what is measured, why the automation is accurate, how
-  we know it works) and any decision to treat a related control as inherited or
-  not applicable, each with a rationale.
-- **Mapping (MappingDocument):** a file saying which KSI or 800-53 control an AR
-  provides evidence for, and why (the `rationale`). Adding a certification means
-  adding a mapping file; controls are never edited.
-- **Method:** an AR that is implemented as an automated check for a KSI. Class C
-  needs at least 2 per KSI, ideally of different kinds: **intent** (is it
-  configured?) and **behavioral** (did it hold in practice?).
-- **State vs result:** two separate signals. **State** (Not started, In progress,
-  Covered, SDR-ready) is how far the checks are implemented. **Result** (passed,
-  failed, not evaluated) is what the latest run found. A KSI can be fully
-  implemented and failing, or vice versa. Coverage never depends on pass/fail.
-- **Scope and manifest:** scope is the set of targets a check must reach (the 7
-  repositories today, AWS accounts later). Each collector writes a
-  `manifest.json` saying which targets it reached or failed to reach, so a repo
-  that was silently skipped is visible and is never mistaken for a pass.
-
-**The layers (Gemara)**
-
-- **Gemara** is the layered model our files are written in: **L1** guidance (the
-  external requirements, e.g. FedRAMP's data), **L2** controls and ARs
-  (`gemara/*/controls.yaml`), **L3** policy, which says which evaluator checks each
-  AR and how often (`gemara/*/policy.yaml`), **L4** the evaluation, and **L5** the
-  **EvaluationLog**, the record of one run with one result per AR.
-
-**The machinery**
-
-- **Evidence locker:** an S3 bucket where `make push-evidence` keeps each run's
-  evidence and scan results under a timestamped, append-only prefix, so history
-  survives between runs.
-- **Deployment pipeline:** the automated pipeline (AWS CodePipeline, one per cluster) that
-  applies a merged change to an environment. `RSC.CMT.CTRL03.AR01` checks that each merged
-  change reached the environment through it and that the run succeeded.
-- **Collector and evidence:** a collector (`evidence/*.sh`) gathers raw facts
-  (GitHub API, later AWS) and normalizes them into **evidence**, a JSON file per
-  target in `evidence/output/`.
-- **Rego, OPA, conftest, evaluator:** the check itself is a Rego policy
-  (`opa/*/policy/*.rego`), run by OPA through conftest. The **evaluator** is the
-  complyctl provider that runs it (currently only `opa`).
-- **complytime, complyctl, complypack:** complytime is the project; `complyctl`
-  is its CLI, which runs a policy against the system and writes the EvaluationLog.
-  `complypack` packages the Rego for delivery and reports which ARs have a check.
-
-**Your merge process (it shows up in AR01 and AR02)**
-
-- **Prow, Tide and the labels:** Prow is OpenShift's CI system. **Tide** is its
-  merge bot: it merges a PR only when it carries the `lgtm` (a reviewer approved)
-  and `approved` (an OWNERS approver approved) labels and CI is green. People set
-  them with `/lgtm` and `/approve` comments, which Prow also reads in review
-  bodies. This replaces GitHub's own "required reviews", which is why AR01 and AR02
-  read Prow data. See "How AR01 and AR02 judge approval" below.
-
 ## Run the verification and understand a failure
 
 Assumes the [one-time setup](#one-time-setup) is done. Each time you want to verify:
@@ -129,32 +29,33 @@ Assumes the [one-time setup](#one-time-setup) is done. Each time you want to ver
 ```bash
 export XDG_DATA_HOME="$HOME/.local/share"   # macOS only: where complyctl looks for the provider
 export GITHUB_TOKEN=...                     # read-only; see docs/credentials.md
+export RSC_PROWLER=~/.local/share/rsc-prowler/bin/prowler   # the pinned Prowler (one-time setup, step 5)
+kinit && klist                              # Kerberos ticket for the AWS login; it expires after about 10 hours
 podman start local-oci-registry             # the local registry from the one-time setup
 
-make test && make validate                  # 1. is the repo itself sound? No credentials needed.
-make publish-policy publish-complypack      # 2. publish what the scan fetches (redo after editing any control, policy or Rego)
-make run-local                              # 3. collect evidence from the in-scope repos, then scan
-make coverage                               # 4. how far along is each KSI
-make sdr-view                               # 5. build output/sdr/index.html and open it in a browser
+make test      # 1. is the repo itself sound? No credentials needed.
+make publish   # 2. publish what the scan fetches (redo after editing any control, policy or Rego)
+make run       # 3. collect evidence from every repository and AWS account, then scan
+make report    # 4. coverage, findings and the SDR; then open output/sdr/index.html
 ```
 
-**Reading the result.** `make run-local` ends with one row per AR and a summary
+**Reading the result.** `make run` ends with one row per AR and a summary
 such as `2 requirements: 0 passed, 2 failed, 0 not applicable, 0 skipped, 0 errors`.
 - **Failed** is a finding: the check ran and the system does not meet the
   requirement. It is not a pipeline error.
 - **errors > 0** is a problem with the pipeline itself (provider, config), not a
   finding.
 - A repository that could not be reached is neither: it shows as missing scope
-  (`targets 6/7` in `make coverage KSI=<id>`), never as a pass.
+  (`targets 6/7` in `make report KSI=<id>`), never as a pass.
 
 **If an AR failed, find out why.**
 
 ```bash
-make findings                       # everything, grouped: output/findings.md (and a Findings tab in make sdr-view)
-make why AR=RSC.CMT.CTRL01.AR02     # one AR in detail: per-target denials, and any target the collector could not reach
+make report                       # every finding, grouped: output/findings.md (and the viewer's Findings tab)
+make why AR=RSC.CMT.CTRL01.AR02   # one AR in detail: per-target denials, and any target the collector could not reach
 ```
 
-`make findings` keeps three kinds of thing apart: **findings** (each denial with its rule, subject and a
+The findings report keeps three kinds of thing apart: **findings** (each denial with its rule, subject and a
 fix hint, split into *violations*, *incomplete evidence* where we could not tell, and *not reached*
 targets, which are never mixed up), **gaps** in our own work, and **limits** of the checks. It is plain code
 over the evidence on disk, with no AI and no network. The scan keeps only one message per AR, so both
@@ -168,46 +69,50 @@ the scan's own report (`.complytime/scan/report-*.md`).
 
 | What you see | What it means | What to do |
 | :-- | :-- | :-- |
-| `make test` or `make validate` fails | The code or a catalog is broken. | Fix it first; the output names the file. |
+| `make test` fails | The code or a catalog is broken. | Fix it first; the output names the file. |
+| `Kerberos authentication failed` from an AWS collector | No Kerberos ticket, or it expired. | `kinit`, then `klist` must list a ticket. |
 | `ERROR: GITHUB_TOKEN must be set`, or `Bad credentials (HTTP 401)` | Token missing, expired or revoked. | `gh api user` to check it; mint a new one per `docs/credentials.md`. |
 | `WARN: <AR>: could not collect <repo>: …` | One repo failed; the run continues and the repo shows as missing scope. | Read the reason. `Resource not accessible by personal access token` means the token lacks permission on that repo (`docs/credentials.md`). To retry just that collector: `RSC_EVIDENCE_DIR=$PWD/evidence/output ./evidence/<AR>.sh`. |
 | `no evidence collected for <AR>; refusing to scan` or `no repository could be collected` | A collector produced nothing, so the scan is refused (missing evidence would look like a pass). | Run that collector alone (above) and fix what it prints. |
 | `Prowler X is installed but Y is pinned`, or `cannot run Prowler` | The Prowler collector needs the pinned version, found through `$RSC_PROWLER` or `PATH`. | Install it as in the one-time setup (step 5); to upgrade on purpose, read the changed checks, then change the pin in `config/prowler/checks.yaml`, the README and the tests together. |
 | `no providers found` | complyctl cannot find the `opa` provider. | Set `XDG_DATA_HOME` as above and install the provider (one-time setup, steps 3 and 4). |
-| Policy or complypack fetch errors | Registry down, or nothing published. | `curl localhost:5050/v2/_catalog`, then `make publish-policy publish-complypack`. |
+| Policy or complypack fetch errors | Registry down, or nothing published. | `curl localhost:5050/v2/_catalog`, then `make publish`. |
 | Scan summary shows `errors` above 0 | Provider or configuration failure. | `.complytime/complyctl.log` and `complyctl doctor --format text`. |
-| `make coverage` shows `not run` under Scope | No collector manifests were written. | Run `make run-local` first. |
+| `make report` shows `not run` under Scope | No collector manifests were written. | Run `make run` first. |
 | An AR fails and you think the policy is wrong | Either the check or the collector is mis-measuring. | Reproduce with a fixture in `tests/fixtures/<AR>/`, fix what it measures in the Rego or collector, run `make test`. Do not loosen a check to make it pass. |
 
 ## The mental model
 
 ```mermaid
 flowchart LR
-    CTRL["L2 controls.yaml<br/>ARs: what must be true"]
-    POL["L3 policy.yaml<br/>AR to evaluator"]
-    MAP["MappingDocument<br/>ARs to KSI / 800-53"]
-    DS["vendored FedRAMP dataset<br/>KSIs + related controls"]
-    KR["ksi/*.yaml<br/>KSI records"]
+    COL["collectors<br/>GitHub, AWS, Prowler, metrics"] --> EV["evidence + manifest<br/>per target"]
+    CTRL["L2 controls.yaml<br/>ARs: what must be true"] --> POL["L3 policy.yaml<br/>AR to evaluator"]
+    POL --> CC["L4 complyctl<br/>+ evaluator (opa)"]
+    EV --> CC --> LOG["L5 EvaluationLog"]
 
-    CTRL --> POL --> CC["L4 complyctl<br/>+ evaluator (opa)"]
-    CC -->|evaluates| TGT["target system"]
-    CC --> LOG["L5 EvaluationLog<br/>(evidence)"]
+    MAP["MappingDocument<br/>ARs to KSI / 800-53"] --> COVSC["coverage.py"]
+    DS["vendored FedRAMP dataset<br/>KSIs + related controls"] --> COVSC
+    KR["ksi/*.yaml<br/>KSI records"] --> COVSC
+    POL --> CP["complypack<br/>coverage, triage"] --> COVSC
 
-    POL --> CP["complypack<br/>coverage, triage"]
-    CP --> COVSC["coverage.py"]
-    MAP --> COVSC
-    DS --> COVSC
-    KR --> COVSC --> COV["KSI coverage<br/>to the team"]
+    LOG --> REC["record<br/>one per UTC day"]
+    EV --> REC
+    REC --> S3["S3 evidence store<br/>history + evidence"]
+    EV --> PUSH["push-evidence"] --> S3
+    S3 --> SUM["history-summary"]
 
-    LOG --> PUSH["push-evidence.sh"] --> S3["S3 evidence locker"]
+    COVSC --> OUT["SDR, trace, findings,<br/>offline viewer"]
+    LOG --> OUT
+    SUM --> OUT
 ```
 
-A control is written once, neutrally (L2). A policy wires each of its ARs to an
-evaluator (L3), complyctl runs it against the target (L4) and records the result
-(L5). Certifications are thin mapping layers on top: adding one means adding a
-mapping file, never editing a control. Coverage (how far along each KSI is) is
+Collectors normalize what they read from each target into evidence, with a manifest of the
+targets reached. A control is written once, neutrally (L2). A policy wires each of its ARs to an
+evaluator (L3), complyctl runs it over the evidence (L4) and records the result (L5). Each UTC day's
+results become a record in the history. Certifications are thin mapping layers on top: adding one
+means adding a mapping file, never editing a control. Coverage (how far along each KSI is) is
 derived from the policy, mappings, dataset and KSI records, and needs no scan.
-The terms are defined [above](#terms-youll-meet).
+The terms are defined in [docs/glossary.md](docs/glossary.md).
 
 ## One-time setup
 
@@ -215,18 +120,19 @@ Local-only by default: the OCI registry and S3 bucket below run in containers, s
 nothing public or real AWS is touched. `docs/credentials.md` explains every
 credential.
 
-1. **Prerequisites:** `go` (1.23+), `podman` (or `docker`), `python3`, `aws` CLI,
-   `gh` CLI, `jq`, and a Python venv (the Makefile uses `.venv` when present):
+1. **Prerequisites:** `go` (1.23+), `podman` (or `docker`), `python3`, `uv`, `aws` CLI,
+   `gh` CLI, `jq`, `cue` (v0.17.1, for `make test`), a Kerberos client (`kinit`), and a
+   Python venv (the Makefile uses `.venv` when present):
    ```bash
    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    ```
-2. **Install the tools** (unpinned here; see `containers/complyctl/Containerfile`
-   for the versions the image uses):
+2. **Install the tools** at the versions this repository is run and tested with (complyctl and
+   complypack are builds of their `main` branch from 2026-11-23):
    ```bash
-   go install github.com/complytime/complyctl/cmd/complyctl@latest
+   go install github.com/complytime/complyctl/cmd/complyctl@v1.2.1-0.20261123090651-a0420edf0aae
    go install github.com/open-policy-agent/conftest@v0.71.1
-   go install oras.land/oras/cmd/oras@latest
-   go install github.com/complytime/complypack/cmd/complypack@latest
+   go install oras.land/oras/cmd/oras@v1.4.0
+   go install github.com/complytime/complypack/cmd/complypack@v0.1.1-0.20261123090947-c2e310124ece
    ```
 3. **Build the stock `opa-provider`.** v0.3.0 works unpatched; complyctl delivers
    the Rego as a complypack, so the provider needs no registry access:
@@ -254,35 +160,36 @@ credential.
    ```bash
    podman run -d --name local-oci-registry -p 5050:5000 docker.io/library/registry:2
    podman run -d --name local-s3 -p 9090:9090 docker.io/adobe/s3mock:latest
-   export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
-   aws --endpoint-url http://localhost:9090 s3 mb s3://rosa-seaplane-evidence
+   AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 \
+     aws --endpoint-url http://localhost:9090 s3 mb s3://rosa-seaplane-evidence
    ```
+   Pass the `test` keys per command, as above. Exported in the shell that runs `make run`,
+   they override the read-only AWS profiles and the AWS collectors fail.
 7. **Set a scoped `GITHUB_TOKEN`** (`docs/credentials.md` says how; do not reuse a
    broad personal token): `export GITHUB_TOKEN=github_pat_xxxxxxxx`
+8. **Clone the platform repositories next to this one** for the AWS checks:
+   `../rosa-seaplane` (its SAML login helper) and `../rosa-seaplane-internal` (the account
+   snapshot). Elsewhere, set `RSC_SEAPLANE_REPO` and `RSC_ACCOUNTS_FILE`
+   (`docs/credentials.md`).
 
 ## Commands
 
 | Command | What it does | How to look at the result |
 | :-- | :-- | :-- |
-| `make test` | Rego unit tests, pass/fail fixtures, complypack contract checks, Python tests. No credentials. | pass/fail |
-| `make validate` | `cue vet` of every `gemara/*/` file and every mapping against the upstream Gemara schema. | pass/fail |
-| `make publish-policy` | Pushes each domain's controls and policy to the registry as one OCI artifact each. | `oras pull --plain-http localhost:5050/rosa-seaplane-compliance/policies/change-management:v0.1.0 -o /tmp/policy-bundle` |
-| `make publish-complypack` | Packs every domain's Rego (minus tests) and the merged `complytime-mapping.json` into one complypack, validating first, and pushes it. | after a run: `ls ~/.cache/complytime/complypacks/opa/*/content` (macOS: `~/Library/Caches/complytime/...`) |
-| `make run-local` | Collects evidence from every repo in `config/scope.yaml` and every AWS account of the environment (read-only; needs the AWS access in `docs/credentials.md` and Prowler from the one-time setup), then `complyctl scan`. The event checks cover one UTC day, `RSC_DATE` (or `DATE`), default yesterday and never an earlier one; the state checks judge now. Renders `.complytime/complytime.yaml` first (`make config`). | `evidence/output/<AR>/<repo>.json` and `manifest.json`; in `.complytime/scan/`: `report-*.md` (readable), `evaluation-log-*.yaml` (L5), `assessment-results-*.json` (OSCAL), `scan-*.sarif.json` |
-| `make findings` | One deterministic report (no AI, no network) over the evidence of the last run: **findings** (violations, incomplete evidence, not-reached targets, each with rule, subject and fix hint), **gaps** in our work per KSI, and **limits** of each check. Runs the policies itself; re-runs no collector. | `output/findings.md`, `output/findings.json` |
+| `make test` | Rego unit tests, pass/fail fixtures, complypack contract checks and Python tests, then `cue vet` of every `gemara/*/` file and every mapping against the upstream Gemara schema. No credentials. | pass/fail |
+| `make publish` | Pushes each domain's controls and policy to the registry as one OCI artifact each, then packs every domain's Rego (minus tests) and the merged `complytime-mapping.json` into one complypack, validating first, and pushes it. | `oras pull --plain-http localhost:5050/rosa-seaplane-compliance/policies/change-management:v0.1.0 -o /tmp/policy-bundle`; after a run, `ls ~/.cache/complytime/complypacks/opa/*/content` (macOS: `~/Library/Caches/complytime/...`) |
+| `make run` | Renders `.complytime/complytime.yaml`, collects evidence from every repo in `config/scope.yaml` and every AWS account of the environment (read-only; needs the AWS access in `docs/credentials.md` and Prowler from the one-time setup), then runs `complyctl scan`. The event checks cover one UTC day, `RSC_DATE` (or `DATE`), default yesterday and never an earlier one; the state checks judge now. | `evidence/output/<AR>/<repo>.json` and `manifest.json`; in `.complytime/scan/`: `report-*.md` (readable), `evaluation-log-*.yaml` (L5), `assessment-results-*.json` (OSCAL), `scan-*.sarif.json` |
+| `make report [KSI=<id>]` | Builds every report from the last run, with no AI and no network. **Coverage:** per KSI its methods, scope, controls, explanations and state; `KSI=` adds a drill-down and next steps (needs `complypack`). **Findings:** violations, incomplete evidence and not-reached targets, each with rule, subject and fix hint, plus gaps in our work and limits of each check; skipped when there is no evidence. **Trace:** every AR joined to what it evidences (with each link's rationale), its plan, collector, schema, Rego, fixtures, targets reached and latest result; fails, listing every problem, if a link does not resolve. **SDR:** validated against the vendored schema; failed results stay visible, an AR with no result is "not evaluated", assessor fields stay empty, and local paths, usernames, account IDs and raw messages are never written. **Viewer:** one offline HTML page with the Assessment requirements, Findings, KSIs and History tabs. | `output/coverage.json`, `output/findings.md`, `output/trace.json`, `output/sdr/sdr.json`; open `output/sdr/index.html` |
 | `make why AR=<id>` | Lists the per-target denials for an AR (with rule ids) and any target the collector could not reach. | stdout |
-| `make push-evidence` | Copies `evidence/output/` and `.complytime/scan/` to the evidence locker under `s3://$RSC_S3_BUCKET/$RSC_S3_PREFIX/<run-timestamp>/`. Needs `RSC_S3_BUCKET` (and `RSC_S3_ENDPOINT_URL` for a local bucket). | `aws --endpoint-url "$RSC_S3_ENDPOINT_URL" s3 ls --recursive "s3://$RSC_S3_BUCKET/"` |
-| `make env` | Shows the selected environment (`RSC_ENV`, default `integration`) and whether each of its AWS accounts resolves from the platform's account snapshot. | stdout |
-| `make aws-role ACTION=plan` | Plans, applies, verifies or deletes the read-only AWS role in every account of the environment (`YES=1` to write). The role and its permissions are defined in `config/aws/compliance-readonly-role.yaml`. | stdout |
-| `make coverage [KSI=<id>]` | The KSI rollup: per KSI its methods, scope, controls, explanations and state; with `KSI=` a drill-down and next steps. Needs `complypack`. | stdout, and `output/coverage.json` |
-| `make sdr` | Builds the FedRAMP Security Decision Record from coverage, the KSI records, the policies' planned cycle and the latest L5 results; validated against the vendored schema. Failed results stay visible, an AR with no result is "not evaluated", assessor fields stay empty, and local paths, usernames, account IDs and raw messages are never written. | `output/sdr/sdr.json` |
-| `make trace` | Builds `output/trace.json`: every AR joined to what it evidences (KSIs, 800-53, any framework with a mapping file, each link with its rationale), its plan, collector, schema, Rego, fixtures, the targets reached, and its latest result. Fails, listing every problem, if a link does not resolve. | `output/trace.json` |
-| `make sdr-view` | Builds the trace, then renders one offline HTML page with three tabs: **Assessment requirements** (index plus a page per AR), **Findings** (when `make findings` has evidence to work from) and **KSIs** (overview, filterable list, page per KSI). | open `output/sdr/index.html` |
 | `make history-init` | Once per history home: writes the `INIT` marker so the store can tell "never set up" from "unreadable". Home: `s3://$RSC_S3_BUCKET/$RSC_S3_PREFIX/history/` when `RSC_S3_BUCKET` is set, else `.history/` (gitignored). | `scripts/history.py status` |
-| `make record [DATE=<day>]` | Appends one run record (a result per KSI per automated method, counts only) for the UTC day it covers. `DATE` defaults to yesterday; an earlier day is a backfill (its state methods are `not_collected`); today, the future and over 90 days ago are refused. Never overwrites; refuses stale evidence (over `--max-evidence-age-hours`, 24), and event evidence collected for another day. | `v1/runs/YYYY/MM/DD/<run_id>.json` in the history home |
-| `make history-summary` | Summarises the stored records: last 30 days, available history up to 365 days, and the alarms (WARN: a daily run was missed; ALERT: the 3-day cadence is broken). | `output/history/summary.{json,md}`, `output/sdr/ksi-metrics.json` |
-| `make daily [DATE=<day>]` | The daily cycle, at or after 02:00 UTC. First it **backfills** every day of the last `RSC_BACKFILL_DAYS` (5, at least 3) before yesterday that has no record (event checks only, oldest first), then runs **yesterday** in full: `run-local`, `coverage`, `findings`, `trace`, `record`, `history-summary`, `sdr-view`. `DATE=<day>` runs only that day. A failed backfill is reported and does not stop the normal run; the exit code is then non-zero. | the outputs above; a backfill's working files are in `output/backfill/<day>/` |
-| `make build-image` / `make run-image` | The same evidence-and-scan loop in a container, for scheduled runs. GitHub collectors only: the AWS collectors need the SAML login and sibling checkouts that the image does not have yet. | |
+| `make daily [DATE=<day>]` | The daily cycle, at or after 02:00 UTC. First it **backfills** every day of the last `RSC_BACKFILL_DAYS` (5, at least 3) before yesterday that has no record (event checks only, oldest first), then runs **yesterday** in full: `make run`, `make report`, the day's **record** (a result per KSI per automated method, counts only), the **history summary** (last 30 days, available history up to 365 days, and the alarms: WARN when a daily run was missed, ALERT when the 3-day cadence is broken), and `make report` again. A record is never overwritten, and stale evidence (over 24 hours old) or event evidence collected for another day is refused. `DATE=<day>` runs only that day: yesterday is the normal run, an earlier day a backfill (its state methods are `not_collected`); today, the future and over 90 days ago are refused. A failed backfill is reported and does not stop the normal run; the exit code is then non-zero. | records in `v1/runs/YYYY/MM/DD/<run_id>.json` in the history home; `output/history/summary.{json,md}` and `output/sdr/ksi-metrics.json`; a backfill's working files in `output/backfill/<day>/` |
+| `make push-evidence` | Copies `evidence/output/` and `.complytime/scan/` to the evidence store under `s3://$RSC_S3_BUCKET/$RSC_S3_PREFIX/<run-timestamp>/`. Needs `RSC_S3_BUCKET` (and `RSC_S3_ENDPOINT_URL` for a local bucket). | `aws --endpoint-url "$RSC_S3_ENDPOINT_URL" s3 ls --recursive "s3://$RSC_S3_BUCKET/"` |
+| `make aws-role ACTION=plan` | Plans, applies, verifies or deletes the read-only AWS role in every account of the environment (`YES=1` to write). The role and its permissions are defined in `config/aws/compliance-readonly-role.yaml`. | stdout |
+| `make image` | Builds the container image for scheduled runs; run it with `podman run --rm -e GITHUB_TOKEN <image>`. GitHub collectors only: the AWS collectors need the SAML login and sibling checkouts that the image does not have yet. | |
+
+Two checks have no target: `.venv/bin/python scripts/environment.py integration` shows the environment and whether each
+of its AWS accounts resolves from the platform's account snapshot, and `complyctl doctor --format text` checks the
+complyctl install.
 
 Everything under `output/`, `evidence/output/` and `.complytime/` is gitignored: it
 describes real findings, so do not publish it. The viewer has no external scripts,
@@ -341,12 +248,12 @@ yesterday, **ALERT** when it is more than 3 days old or two covered days are mor
 The store is append-only (a rerun of a day adds a record; the latest by `finished_at` is that day's
 result and every record is kept) and fails closed: a missing marker, an unreadable store or an
 incompatible layout is an error, never "no history". The record shape is `schemas/run-record.schema.json`.
-The history holds real findings: keep it in the evidence locker, never in git.
+The history holds real findings: keep it in the evidence store, never in git.
 
 ## Walking the trail
 
 If you are new to this repo, or to compliance, start at an **AR page**: every path
-from a requirement to evidence passes through exactly one AR. Run `make sdr-view`,
+from a requirement to evidence passes through exactly one AR. Run `make report`,
 open `output/sdr/index.html`, and pick an AR. The page is an hourglass:
 
 - **Above the waist, why it exists:** the KSIs, 800-53 controls and any other
@@ -365,7 +272,7 @@ is named in `complytime-mapping.json`); the shape it reads in `schemas/` (named 
 the Rego's `# schema:` header); the collector `evidence/<AR>.sh`; the results in
 `.complytime/scan/`.
 
-**Convention `make trace` enforces:** each Rego file starts with
+**Convention `make report` enforces:** each Rego file starts with
 `# platform: <name>` and `# schema: schemas/<name>.cue` headers. Every AR with an
 Automated plan needs its collector, a package in `complytime-mapping.json`, the Rego
 file and the schema.
@@ -391,101 +298,11 @@ file and the schema.
   `evidence/output/<AR>/<target>.json` plus a `manifest.json` of per-target
   `collected`/`error`. A target is a repo or an AWS account. One target failing never stops the others. Shared code in
   `evidence/lib/` (`aws.sh` for AWS targets).
-- `evidence/known-gaps.yaml` what each check cannot see, in generic wording (public repo); shown in `make findings`.
+- `evidence/known-gaps.yaml` what each check cannot see, in generic wording (public repo); shown in `make report`.
 - `schemas/` the evidence shapes. `tests/` unit tests and pass/fail fixtures.
 - `scripts/` coverage, SDR, trace and viewer generators, the publish and push helpers.
-- `.complytime/complytime.yaml` complyctl config, **generated** by `make config` from the domains; gitignored.
+- `.complytime/complytime.yaml` complyctl config, **generated** by `make run` from the domains; gitignored.
 - `containers/complyctl/` the image for scheduled runs.
-
-## How AR01 and AR02 judge approval
-
-- **AR01** is mechanism-neutral. The collector normalizes how approval is required
-  (GitHub required reviews, or the Prow Tide merge bot's labels, read from
-  `openshift/release`) into `approval_gate`. The policy judges two separate facts:
-  that a gate exists, and that GitHub enforces it (merge restrictions or a required
-  `tide` status). A gate GitHub does not enforce can be skipped by a merge that
-  ignores it. Administrator bypass is reported separately.
-- **AR02** judges a normalized `approved_by`, built from GitHub approving reviews and
-  Prow `/lgtm` history. A Prow approval counts only when both the `lgtm` and
-  `approved` labels are present and a non-author, non-bot account has an
-  unretracted `/lgtm` or `/approve` in a comment or review body made before the
-  merge. A bot that labels its own PR has no human approver and is reported, unless
-  the documented **automation exemption** (`config/automation.yaml`) applies. That
-  needs all five facts: the author is allowlisted; the repo's Tide config has a
-  dedicated approval-requiring query for it; the approval labels are present; the
-  merge bot merged it; and every commit is the author's own with a valid signature.
-  Failing required checks and self-merges are still reported. Results state how many
-  merges relied on the exemption, and that its approval is pending until a person other
-  than the proposer fills `approved-by`. AR02 also judges only the status checks the
-  branch protection **requires**, on each PR's last commit; only a success passes
-  (neutral, skipped, pending and never-reported are reported). The overall rollup is
-  not judged: on a merged PR it includes items that never resolve, such as the merge
-  bot's own pending status. In a private repository a fine-grained token cannot read
-  check runs, so only commit statuses are judged and anything else is reported as
-  incomplete evidence, never as a pass or a failure.
-
-## How the identity checks work
-
-`RSC.IAM.CTRL01` (KSI-IAM-SNU) has two checks per AWS account, each reading only through
-the read-only role:
-- **AR01** reads the IAM credential report and denies any principal holding an active
-  long-term access key.
-- **AR02** looks for use, without scanning the audit log (CloudTrail's lookup API returns 50
-  events per call at 2 calls per second, which would take hours). It lists the keys that
-  exist, asks CloudTrail for each key's events on the day collected (default yesterday, at most
-  90 days back), stops at the first events found, and cross-checks IAM's own last-used record.
-  IAM keeps only a key's most recent use, so it can contradict an empty day only if that use fell in the day.
-  A lookup that fails, or a key IAM says was used that the audit log does not show, is denied,
-  never passed. The evidence keeps a trimmed sample of events, never IPs or full key ids.
-
-## How the change-logging check works
-
-`RSC.CMT.CTRL02.AR01` (KSI-CMT-LMC) asks, per AWS account, whether modifications to the
-environment are logged and whether anyone is alerted if that logging is stopped. It
-uses **Prowler** as the data source and lets Prowler's PASS/FAIL be the verdict for what
-its checks measure, under one rule: before a check is relied on, its meaning is read
-against the requirement. `config/prowler/checks.yaml` records that reading for all 16
-candidate checks (3 chosen, 13 left out, each with the reason) and what the chosen set
-does not cover. The Rego adds only what Prowler cannot say about itself: every required
-check must have a result, and "no result" or any status other than PASS or FAIL (such as
-MANUAL) is denied, never passed. Prowler runs through the read-only role, its version is
-pinned, and its raw output (IDs, ARNs, compliance text) is discarded: only the fields
-the policy needs are kept.
-
-## How the deployment check works
-
-`RSC.CMT.CTRL03.AR01` covers what happens after the merge. For each deployment pipeline
-listed under `deployment:` in `config/environments/<env>.yaml` (names only, plus the
-repository and branch deployed and an allowed delay), the collector reads the pipeline's
-execution history and the Apply step's exported record (`APPLIED`, `APPLIED_SHA`) through
-the read-only role, and the repository's merged pull requests and branch head through
-`gh`. A merged change counts as deployed when a successful run applied it, or applied a
-later commit that contains it (the pipelines run in superseded mode, so a newer run can
-overtake an older one); the policy denies a change that was never deployed within the
-allowed delay, a head that is not deployed, a latest run that failed and was not recovered
-or is stuck, and an applied record that contradicts the run's status. A run that failed and
-was later recovered is kept in the evidence but is not a violation. It shows that deployments
-were applied and finished, **not** that what was deployed is healthy afterwards: nothing in the
-pipelines waits for that, which is why `RSC.CMT.CTRL03.AR02` exists.
-
-`RSC.CMT.CTRL03.AR02` checks the health of what was deployed. The deployment tool's application
-state (`sync` and `health` per application) is scraped into Prometheus and forwarded to a metrics
-store behind an API gateway in the regional account; its resource policy lets principals of that
-account run read queries, and the read-only role is one, so **no cluster access is used or
-needed**. For each cluster listed under `deployment: health:` (names only, plus the lookback
-window in minutes, a freshness limit and a step) the collector finds the gateway by name, makes
-signed `GET` queries (`evidence/lib/sigv4.py`, tested against AWS's published vectors) and
-judges every application over the lookback window (30 minutes by default):
-
-- **Unhealthy for the window:** it was never healthy and in sync at any step, and was bad (out of
-  sync, degraded, missing, unknown) at one or more. A violation.
-- **Stuck progressing:** it was progressing at every step and never settled. A violation.
-- **Tolerated:** anything that was healthy and in sync at least once in the window, so a rollout
-  that settled or a blip that cleared is not flagged. An application seen at fewer than 90% of the
-  steps (new, renamed, metric gaps) is recorded as partially observed and not judged.
-- **Could not tell, never a pass:** a failed query, a newest sample older than the freshness limit
-  (300 seconds by default), a cluster that reports no applications, or gaps across the window make
-  the collection incomplete, which is its own finding.
 
 ## Known gaps
 
@@ -496,15 +313,17 @@ judges every application over the lookback window (30 minutes by default):
   is not seen; it depends on the platform's metrics pipeline and on the metrics gateway's access policy.
 - History: nothing schedules `make daily` and nothing alerts anyone when a run is missing beyond the
   WARN and ALERT lines in the summary; laptop runs are not production evidence; history starts when records
-  are first appended; this repo does not configure S3 Object Lock on the bucket; FedRAMP's SDR schema
+  are first appended; FedRAMP's SDR schema
   has no field for the daily series, so it ships as `output/sdr/ksi-metrics.json` beside the SDR.
+- The evidence store is append-only only because the scripts never overwrite: this repository does not
+  configure S3 Object Lock, and the bucket does not yet live in an account outside the production accounts.
+- Only `integration` and `stage` are configured; there is no production environment file yet.
 - Backfill recovers event checks only, up to 90 days; a state check for a missed day stays
   `not_collected`. A backfilled day is judged with approvals, required checks and the exemption
   facts as they are when it is collected, and a change merged on the day and still undeployed is
   judged against the collection time. Reading a day deep in a busy repository's history can hit the
   page cap, which fails the collection (never an empty pass). Late events (CloudTrail can lag minutes,
   GitHub seconds) are why a day settles for two hours before it is collected.
-- `gemara/change-management` is the only control domain.
 - AR02 does not detect admin-bypass merges (needs the org audit log API).
 - AR02 of the identity control cannot see keys deleted since the day collected, calls the audit log
   does not record (data-plane), or what a session did after it started. Reading the trail's S3

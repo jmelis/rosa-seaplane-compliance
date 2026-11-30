@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Pushes one run's evidence (evidence/output/) and L5 EvaluationLog
-# (.complytime/scan/) to the shared evidence locker (an S3 bucket), under a
+# (.complytime/scan/) to the shared evidence store (an S3 bucket), under a
 # timestamped, append-only prefix. Requires: aws CLI, credentials for the
 # target bucket (real AWS creds, or AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY
 # for a local S3-compatible endpoint).
@@ -17,7 +17,7 @@ set -euo pipefail
 #
 # Usage: ./scripts/push-evidence.sh
 
-: "${RSC_S3_BUCKET:?set RSC_S3_BUCKET to the evidence-locker bucket name}"
+: "${RSC_S3_BUCKET:?set RSC_S3_BUCKET to the evidence-store bucket name}"
 PREFIX="${RSC_S3_PREFIX:-rosa-seaplane-compliance}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 EVIDENCE_DIR="${RSC_EVIDENCE_DIR:-${REPO_ROOT}/evidence/output}"

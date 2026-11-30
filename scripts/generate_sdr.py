@@ -3,7 +3,7 @@
 
 A transform over what the other tools already produced, so it could move
 upstream later:
-  output/coverage.json         KSI states, methods, scope (make coverage)
+  output/coverage.json         KSI states, methods, scope (make report)
   mappings/fedramp-20x/ksi/    KSI records: the hand-written explanations
   gemara/*/policy.yaml         planned cycle (frequency)
   .complytime/scan/            latest L5 EvaluationLogs (results only)
@@ -233,13 +233,13 @@ def main() -> None:
     ap.add_argument("--scan-dir", default=str(ROOT / ".complytime/scan"))
     ap.add_argument("--evidence-dir", default=str(ROOT / "evidence/output"))
     ap.add_argument("--history-summary", default=str(ROOT / "output/history/summary.json"),
-                    help="from `make history-summary`; adds a 30-day history line per KSI when it exists")
+                    help="from `make daily`; adds a 30-day history line per KSI when it exists")
     ap.add_argument("--out", default=str(ROOT / "output/sdr/sdr.json"))
     args = ap.parse_args()
 
     cov_path = Path(args.coverage)
     if not cov_path.is_file():
-        sys.exit(f"ERROR: {cov_path} not found; run `make coverage` first.")
+        sys.exit(f"ERROR: {cov_path} not found; run `make report` first.")
     coverage = json.loads(cov_path.read_text())
     ksis = fedramp_data.load_ksis()
     hist_path = Path(args.history_summary)

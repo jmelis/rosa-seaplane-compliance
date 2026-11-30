@@ -299,7 +299,7 @@ def render_look_here(trace: dict, ar: dict) -> str:
 <h3>Why did it fail? Look here</h3>
 <p>This page shows pass or fail only. The scan records one result and one message for the whole AR, not one per target, so the reason is outside this viewer:</p>
 <ul>
- <li>Human-readable report of the latest scan: {code(report) if report else '<span class="muted">none yet (run make run-local)</span>'}</li>
+ <li>Human-readable report of the latest scan: {code(report) if report else '<span class="muted">none yet (run make run)</span>'}</li>
  <li>Raw L5 record: {code(log) if log else '<span class="muted">none yet</span>'}</li>
  <li>The evidence collected, one file per target: {code("ls evidence/output/" + ar_id + "/")}</li>
  <li>The denials for one piece of evidence: {code(f"conftest test evidence/output/{ar_id}/{example}.json -p {cmd_dir} --all-namespaces")}</li>
@@ -623,22 +623,22 @@ def main() -> None:
     args = ap.parse_args()
     for p in (args.sdr, args.coverage):
         if not Path(p).is_file():
-            sys.exit(f"ERROR: {p} not found; run `make sdr` first.")
+            sys.exit(f"ERROR: {p} not found; run `make report` first.")
     trace = None
     if Path(args.trace).is_file():
         trace = json.loads(Path(args.trace).read_text())
     else:
-        print(f"NOTE: {args.trace} not found; rendering without the assessment requirements tab (run `make trace`).")
+        print(f"NOTE: {args.trace} not found; rendering without the assessment requirements tab (run `make report`).")
     findings = None
     if Path(args.findings).is_file():
         findings = json.loads(Path(args.findings).read_text())
     else:
-        print(f"NOTE: {args.findings} not found; rendering without the Findings tab (run `make findings`).")
+        print(f"NOTE: {args.findings} not found; rendering without the Findings tab (run `make report`).")
     history = None
     if Path(args.history).is_file():
         history = json.loads(Path(args.history).read_text())
     else:
-        print(f"NOTE: {args.history} not found; rendering without the History tab (run `make history-summary`).")
+        print(f"NOTE: {args.history} not found; rendering without the History tab (run `make daily`).")
     page = render(json.loads(Path(args.sdr).read_text()), json.loads(Path(args.coverage).read_text()), trace, findings, history)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

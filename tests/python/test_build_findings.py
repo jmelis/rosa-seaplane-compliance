@@ -263,12 +263,12 @@ class Evaluate(unittest.TestCase):
         cov.write_text(json.dumps(coverage()))
         with self.assertRaises(bf.FindingsError) as cm:
             bf.build(self.root, self.root / "evidence/output", cov, NOW, [sys.executable, str(self.fake)])
-        self.assertIn("make run-local", str(cm.exception))
+        self.assertIn("make run", str(cm.exception))
 
     def test_missing_coverage_is_a_clear_error(self):
         with self.assertRaises(bf.FindingsError) as cm:
             bf.build(self.root, self.root / "evidence/output", self.root / "nope.json", NOW, [sys.executable, str(self.fake)])
-        self.assertIn("make coverage", str(cm.exception))
+        self.assertIn("make report", str(cm.exception))
 
 
 class Conftest(unittest.TestCase):

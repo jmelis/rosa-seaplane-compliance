@@ -246,16 +246,16 @@ def check_fresh(outputs: dict, evidence_dir: Path, now: datetime, max_age_hours)
     evidence too old to be called this run. `outputs` maps a name to its generated_at."""
     newest = newest_evidence_time(evidence_dir)
     if newest is None:
-        raise RecordError(f"no evidence found in {evidence_dir}: run `make run-local` first")
+        raise RecordError(f"no evidence found in {evidence_dir}: run `make run` first")
     for name, gen in outputs.items():
         if not gen:
             raise RecordError(f"{name} has no generation time: rebuild it")
         if parse_ts(gen) < newest:
             raise RecordError(f"{name} is older than the evidence it should describe: rebuild it "
-                              "(`make findings trace`, or run `make daily`)")
+                              "(`make report`, or run `make daily`)")
     if max_age_hours is not None and now - newest > timedelta(hours=max_age_hours):
         raise RecordError(f"the newest evidence is from {fmt_ts(newest)}, over {max_age_hours} hours old: "
-                          "run `make run-local` again, or raise --max-evidence-age-hours")
+                          "run `make run` again, or raise --max-evidence-age-hours")
 
 
 def method_outcome(violations: int, incomplete: int, flags: list) -> str:
@@ -436,7 +436,7 @@ def main() -> None:
         for name in ("coverage", "trace", "findings"):
             p = Path(getattr(args, name))
             if not p.is_file():
-                raise RecordError(f"{p} not found: run `make daily`, or `make coverage findings trace` after `make run-local`")
+                raise RecordError(f"{p} not found: run `make daily`, or `make report` after `make run`")
             docs[name] = json.loads(p.read_text())
         record = build_record(docs["coverage"], docs["trace"], docs["findings"], Path(args.evidence_dir), ROOT,
                               now, git_state(ROOT), max_age_hours=args.max_evidence_age_hours,

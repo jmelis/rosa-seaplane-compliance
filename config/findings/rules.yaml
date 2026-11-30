@@ -323,4 +323,4 @@ collection-rules:
   collection.no-evidence:
     kind: not-reached
     title: No evidence was collected for this requirement
-    fix: Run `make run-local`; the collector for this requirement has not produced evidence yet.
+    fix: Run `make run`; the collector for this requirement has not produced evidence yet.

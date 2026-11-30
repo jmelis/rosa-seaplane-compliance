@@ -109,7 +109,7 @@ class GenerationCache(unittest.TestCase):
 
 
 class TheDay(unittest.TestCase):
-    """`make run-local` decides the UTC day of the event checks once and tells every collector."""
+    """`make run` decides the UTC day of the event checks once and tells every collector."""
 
     NOW = datetime(2026, 11, 27, 9, 0, tzinfo=timezone.utc)
 

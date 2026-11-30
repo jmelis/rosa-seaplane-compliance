@@ -118,14 +118,13 @@ class Orchestration(Fixture):
         self.assertEqual(plan, "Plan: 2026-11-22 (backfill), 2026-11-23 (backfill), 2026-11-24 (backfill), "
                                "2026-11-25 (backfill), 2026-11-26 (normal run)")
         record_days = [c["cmd"][c["cmd"].index("--date") + 1] for c in self.runner.calls if "--date" in c["cmd"]]
-        self.assertEqual(record_days, ["2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25"])
-        # the normal run comes last and covers yesterday, told to every make step through RSC_DATE
-        normal = [c for c in self.runner.calls if c["cmd"][0] == "make"]
-        self.assertEqual([c["cmd"][1] for c in normal],
-                         ["run-local", "coverage", "findings", "trace", "record", "history-summary", "sdr-view"])
+        self.assertEqual(record_days, ["2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"])
+        # the normal run comes last and covers yesterday, told to every step through RSC_DATE
+        normal = self.runner.calls[-5:]                                                 # nothing of a backfill after it
+        self.assertEqual([step_name(c["cmd"]) for c in normal],
+                         ["make run", "make report", "build_record.py", "history_summary.py", "make report"])
         self.assertEqual({c["env"]["RSC_DATE"] for c in normal}, {"2026-11-26"})
-        self.assertEqual(next(c["cmd"] for c in normal if c["cmd"][1] == "record"), ["make", "record", "DATE=2026-11-26"])
-        self.assertEqual(self.runner.calls[-7]["cmd"][0], "make")                       # nothing of a backfill after it
+        self.assertEqual(normal[2]["cmd"][-2:], ["--date", "2026-11-26"])
         self.assertIn("Backfilled: 2026-11-22, 2026-11-23, 2026-11-24, 2026-11-25", self.text())
         self.assertIn("Normal run: 2026-11-26 done", self.text())
 
@@ -150,9 +149,8 @@ class Orchestration(Fixture):
         def append(cmd, env):
             if any(x.endswith("build_record.py") for x in cmd):
                 day = cmd[cmd.index("--date") + 1]
-                self.store.put_record(make_record(NOW, {(K, EVENT1): "pass"}, os.urandom(3).hex(), covers=day, backfill=True))
-            if cmd[:2] == ["make", "record"]:
-                self.store.put_record(make_record(NOW, {(K, EVENT1): "pass"}, os.urandom(3).hex(), covers=cmd[2][5:], backfill=False))
+                backfill = "--evidence-dir" in cmd                                         # a backfill names its own folder
+                self.store.put_record(make_record(NOW, {(K, EVENT1): "pass"}, os.urandom(3).hex(), covers=day, backfill=backfill))
 
         self.run_daily(runner=FakeRunner(on_record=append))
         self.assertEqual(len(self.store.records()), 5)
@@ -215,8 +213,9 @@ class BackfillIsolation(Fixture):
             if c["env"].get("RSC_DATE") != "2026-11-26":
                 steps.append(" ".join(c["cmd"]))
         text = "\n".join(steps)
-        for forbidden in ("complyctl", "run-local", "sdr", "history-summary", "entrypoint"):
+        for forbidden in ("complyctl", "entrypoint", "generate_sdr", "render_sdr_html", "history_summary"):
             self.assertNotIn(forbidden, text)
+        self.assertFalse(any(c["cmd"][0] == "make" for c in self.runner.calls if c["env"].get("RSC_DATE") != "2026-11-26"))
 
     def test_the_record_step_is_given_the_backfills_own_files_and_the_date(self):
         self.run_daily()
@@ -245,9 +244,16 @@ def is_step(cmd, script):
     return any(x.endswith(script) for x in cmd)
 
 
+def step_name(cmd):
+    """`make <target>` for a make step, else the script's file name."""
+    return f"make {cmd[1]}" if cmd[0] == "make" else Path(cmd[1]).name
+
+
 class Failures(Fixture):
     def recorded_days(self):
-        return [c["cmd"][c["cmd"].index("--date") + 1] for c in self.runner.calls if "--date" in c["cmd"]]
+        """The days a BACKFILL record step ran for (a backfill names its own evidence folder)."""
+        return [c["cmd"][c["cmd"].index("--date") + 1] for c in self.runner.calls
+                if "--date" in c["cmd"] and "--evidence-dir" in c["cmd"]]
 
     def failing_collector_on(self, day):
         return FakeRunner(fail=lambda cmd, env: cmd[0].endswith(f"{EVENT1}.sh") and env.get("RSC_DATE") == day)
@@ -284,15 +290,15 @@ class Failures(Fixture):
         self.assertEqual(self.out[0], "Plan: 2026-11-23 (backfill), 2026-11-26 (normal run)")
 
     def test_a_failing_normal_run_stops_at_the_failing_step_and_is_reported(self):
-        code = self.run_daily(runner=FakeRunner(fail=lambda cmd, env: cmd[:2] == ["make", "trace"]))
+        code = self.run_daily(runner=FakeRunner(fail=lambda cmd, env: is_step(cmd, "build_record.py") and "--evidence-dir" not in cmd))
         self.assertEqual(code, 1)
-        steps = [c["cmd"][1] for c in self.runner.calls if c["cmd"][0] == "make"]
-        self.assertEqual(steps, ["run-local", "coverage", "findings", "trace"])
-        self.assertIn("FAILED: 2026-11-26: `make trace` failed", self.text())
+        steps = [step_name(c["cmd"]) for c in self.runner.calls if c["env"].get("RSC_DATE") == "2026-11-26"]
+        self.assertEqual(steps, ["make run", "make report", "build_record.py"])
+        self.assertIn("FAILED: 2026-11-26: the record step failed", self.text())
         self.assertIn("Backfilled: 2026-11-22", self.text())                                 # the backfills still count
 
     def test_every_failure_is_listed_at_the_end_and_the_exit_code_is_not_zero(self):
-        code = self.run_daily(runner=FakeRunner(fail=lambda cmd, env: cmd[0].endswith(f"{EVENT2}.sh") or cmd[:2] == ["make", "sdr-view"]))
+        code = self.run_daily(runner=FakeRunner(fail=lambda cmd, env: cmd[0].endswith(f"{EVENT2}.sh") or cmd[:2] == ["make", "report"]))
         self.assertEqual(code, 1)
         summary = self.text().split("== daily summary ==")[1]
         self.assertEqual(summary.count("FAILED:"), 5)                                        # four backfills and the normal run
@@ -306,7 +312,8 @@ class ExplicitDate(Fixture):
     def test_yesterday_is_the_normal_run_only(self):
         self.assertEqual(self.run_daily("2026-11-26"), 0)
         self.assertEqual(self.out[0], "Plan: 2026-11-26 (normal run)")
-        self.assertTrue(all(c["cmd"][0] == "make" for c in self.runner.calls))
+        self.assertEqual([step_name(c["cmd"]) for c in self.runner.calls],
+                         ["make run", "make report", "build_record.py", "history_summary.py", "make report"])
 
     def test_an_earlier_day_is_a_backfill_only_even_when_it_has_a_record(self):
         self.add_record("2026-11-24")

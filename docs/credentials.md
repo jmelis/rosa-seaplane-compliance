@@ -3,7 +3,7 @@
 Every credential this project uses should be scoped to exactly what the
 thing consuming it does — not a personal admin token, not a shared
 all-access secret. This doc is where to look before running evidence
-collection, a scan, or a push to the evidence locker, and where to add a
+collection, a scan, or a push to the evidence store, and where to add a
 section when a new evidence source shows up.
 
 ## GitHub (`GITHUB_TOKEN`)
@@ -15,7 +15,7 @@ Used by:
 Both run once per repository in `config/scope.yaml`, so the token must reach
 every one of them, including the private `rosa-seaplane-internal`. A repository
 the token cannot read does not stop the run: it is recorded as an `error` in
-that AR's `manifest.json` and shows up as missing scope in `make coverage`.
+that AR's `manifest.json` and shows up as missing scope in `make report`.
 
 Don't reuse your personal `gh auth token` for this — it carries whatever
 scopes your day-to-day admin session has. Create a token scoped to just this
@@ -63,10 +63,10 @@ then `direnv allow`. `gh api` prefers `GITHUB_TOKEN`/`GH_TOKEN` over its own
 stored keyring credential automatically, so nothing else needs to change —
 not even your own `gh auth login` session.
 
-## S3 evidence locker (`RSC_S3_BUCKET`, AWS credentials)
+## S3 evidence store (`RSC_S3_BUCKET`, AWS credentials)
 
 Used by `scripts/push-evidence.sh` (`make push-evidence`) to upload
-`evidence/output/` and `.complytime/scan/` to the shared evidence locker.
+`evidence/output/` and `.complytime/scan/` to the shared evidence store.
 
 Needs standard AWS credentials (env vars, a profile, or an assumed role —
 whatever `aws` CLI already resolves) with write access to the target
@@ -94,7 +94,7 @@ no-op local credentials, fine to keep in a shell history or a local
 ## AWS accounts (`RSC_ENV`)
 
 Local runs evaluate one environment, `integration` by default. Switch with
-`make run-local RSC_ENV=stage`: the checks and scope are identical, only the AWS
+`make run RSC_ENV=stage`: the checks and scope are identical, only the AWS
 accounts differ.
 
 **Access works the way the platform's own dev scripts do** (`rosa-seaplane`
@@ -128,25 +128,24 @@ make aws-role ACTION=delete YES=1
 # optional: ACCOUNT=regional (default: all)
 ```
 
-`make env` shows the selected environment and whether each account resolves from the
+`.venv/bin/python scripts/environment.py <env>` shows the selected environment and whether each account resolves from the
 snapshot. Never use an admin profile for the checks themselves.
 
 **AWS collectors** (`evidence/*.sh` using `evidence/lib/aws.sh`) re-run themselves inside
-that temporary config, so `make run-local` needs nothing extra beyond the access above,
+that temporary config, so `make run` needs nothing extra beyond the access above,
 and they use only the `rsc-<account>-ro` profiles. The container image does not support
 them yet (no SAML login, no sibling checkouts there).
 
 ## OCI registry — not evidence collection, but part of the pipeline
 
-`make publish-policy` / `make publish-complypack` push the Gemara policy and
+`make publish` pushes the Gemara policy and
 the OPA/Rego complypack to `REGISTRY` (`Makefile`). **This defaults to a local-only
 registry, not a public one** — nothing is published anywhere public unless
 you explicitly repoint `REGISTRY` at one and authenticate to it yourself
 (e.g. `podman login your-registry.example.com`). Publishing to a public
 registry is a deliberate, manual action, not something to automate casually.
 
-**Local registry** (the default — start it once, then `make publish-policy`
-and `make publish-complypack` work as-is):
+**Local registry** (the default — start it once, then `make publish` works as-is):
 
 ```bash
 podman run -d --name local-oci-registry -p 5050:5000 docker.io/library/registry:2
@@ -167,9 +166,8 @@ The Rego ships as a complypack, which complyctl itself fetches (with the same
 no patch.
 
 **Pointing at a real registry later:** change `REGISTRY`/`IMAGE_REGISTRY` in
-`Makefile` (drop the `http://` prefix for a real TLS registry); `make config`
-re-renders `.complytime/complytime.yaml` from it. Then run `make publish-policy`
-/ `make publish-complypack` from an authenticated session.
+`Makefile` (drop the `http://` prefix for a real TLS registry); `make run`
+re-renders `.complytime/complytime.yaml` from it. Then run `make publish` from an authenticated session.
 
 ## Adding a new evidence source
 

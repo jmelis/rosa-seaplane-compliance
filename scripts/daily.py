@@ -134,15 +134,23 @@ def backfill_day(day: str, runner, root: Path, environ: dict, basis: dict, pytho
     return work
 
 
-def normal_day(day: str, runner, environ: dict, make: str = None) -> None:
-    """The full run for yesterday: every collector and the scan, then findings, trace, the record, the
-    history summary and the viewer. Stops at the first failing step."""
+def normal_day(day: str, runner, root: Path, environ: dict, make: str = None, python: str = None) -> None:
+    """The full run for yesterday: every collector and the scan (`make run`), the reports the record needs
+    (`make report`), the record and the history summary, then `make report` again so the SDR and the viewer
+    include them. Stops at the first failing step."""
     make = make or os.environ.get("MAKE", "make")
+    python = python or sys.executable
     env = {**environ, "RSC_DATE": day}
-    for target in (["run-local"], ["coverage"], ["findings"], ["trace"], ["record", f"DATE={day}"],
-                   ["history-summary"], ["sdr-view"]):
-        if runner([make, *target], env) != 0:
-            raise DailyError(f"{day}: `make {' '.join(target)}` failed")
+    steps = [
+        ("`make run`", [make, "run"]),
+        ("`make report`", [make, "report"]),
+        ("the record step", [python, root / "scripts/build_record.py", "--date", day]),
+        ("the history summary step", [python, root / "scripts/history_summary.py"]),
+        ("`make report` with the history", [make, "report"]),
+    ]
+    for label, cmd in steps:
+        if runner(cmd, env) != 0:
+            raise DailyError(f"{day}: {label} failed")
 
 
 def settled_day(requested, now: datetime, environ: dict) -> dict:
@@ -177,7 +185,7 @@ def daily(requested, environ: dict, runner, store, now: datetime, basis: dict, r
                 backfill_day(day, runner, root, environ, basis, out=out)
                 backfilled.append(day)
             else:
-                normal_day(day, runner, environ)
+                normal_day(day, runner, root, environ)
                 normal = day
         except DailyError as e:
             failures.append(str(e))
