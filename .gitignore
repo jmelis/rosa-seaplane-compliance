@@ -1,18 +1,14 @@
-# Generated evidence (re-collected every run; never commit real merge data)
-evidence/output/
-
-# complyctl workspace: scan output/state and the generated config (make config)
-.complytime/*
-
-# generated coverage, SDR and viewer output
-output/
-
-# the local run history holds real findings: never commit it (the real home is the evidence store)
-.history/
-
-*.log
+runs/
+out/
+.trustcenter/
+.venv/
+.envrc
 __pycache__/
 *.pyc
+*.log
 
-.envrc
-.venv/
+# Older local workspaces can still contain private evidence.
+evidence/output/
+.complytime/
+output/
+.history/

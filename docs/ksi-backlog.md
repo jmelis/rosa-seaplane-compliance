@@ -1,10 +1,10 @@
 # KSI backlog
 
-The in-phase KSIs that have no checks yet, and what is known about building each. To build one, follow [adding-a-ksi.md](adding-a-ksi.md).
+The in-phase KSIs that have no checks yet, and what is known about building each. To build one, follow [adding-a-check.md](adding-a-check.md).
 
-**How this list was produced.** KSI names, statements and related-control counts come from the vendored FedRAMP dataset (`mappings/vendor/fedramp/fedramp-consolidated-rules.json`, through `scripts/fedramp_data.py`); the buckets from `mappings/fedramp-20x/ksi-scope.yaml`; "built" from the KSI records and `make report`; Prowler's candidate checks from its own FedRAMP 20x mapping (`<prowler-venv>/lib/python3.12/site-packages/prowler/compliance/fedramp_20x_ksi_2026.json`, Prowler 5.52.0). **Every data source below is unverified** (marked `[unverified]`) until someone checks it against the real systems; they are educated guesses from what the platform is, not findings. **Counts will drift as KSIs are built**: `make report` is the live view. No GitHub issues have been created from this list.
+KSI names and statements come from `fedramp/rules.json`. The buckets below guide implementation order. Every KSI is included in the SDR. Data sources marked `[unverified]` are proposals to check against the real systems. Use `make sdr` for current results.
 
-**Prowler candidates are candidates, not proof.** Each check is Prowler's own guess at what relates to a KSI. Before relying on one, read what it measures against what the KSI needs, and record why in `config/prowler/checks.yaml` (see "The Prowler rule" in the playbook). List a KSI's full AWS candidates with `jq -r '.requirements[]|select(.id=="KSI-XXX-YYY")|.checks.aws[]' <that file>`.
+Prowler candidates come from its 5.52.0 FedRAMP mapping. Read each check before relying on it and record the rationale in `checks/change-logging/prowler.yaml`.
 
 ## Where we are
 
@@ -26,7 +26,7 @@ Built: `KSI-CMT-VTD`, `KSI-CMT-LMC`, `KSI-IAM-SNU`. Remaining: **32** (23 automa
 
 Ordered by effort against value; reorder freely. All of it needs the usual care: two methods of different kinds per KSI, and a person reading what each Prowler check measures.
 
-1. **Reuse what already exists** (cheap, and each proves the pattern again): `KSI-IAM-AAM` (the credential report evidence is already collected), `KSI-SVC-ACM` and `KSI-CMT-RMV` (Argo CD state is readable through the metrics API we verified; the signed-query helper `evidence/lib/sigv4.py` and the client in `evidence/lib/argocd_health.py` already exist and can be reused), `KSI-MLA-ALA`, `KSI-PIY-GIV`.
+1. **Reuse what already exists** (cheap, and each proves the pattern again): `KSI-IAM-AAM` (the credential report evidence is already collected), `KSI-SVC-ACM` and `KSI-CMT-RMV` (Argo CD state is readable through the metrics API we verified; the signed-query helper `checks/apps-healthy/sigv4.py` and the client in `checks/apps-healthy/argocd_health.py` already exist and can be reused), `KSI-MLA-ALA`, `KSI-PIY-GIV`.
 2. **Configuration KSIs where Prowler has many candidates** (high value, but a big list to read and choose from, so budget the reading): `KSI-SVC-SIN`, `KSI-CNA-RNT`, `KSI-CNA-ULN`, `KSI-CNA-MAT`, `KSI-CNA-DFP`, `KSI-CNA-OFA`, `KSI-SVC-ASM`.
 3. **Monitoring and supply chain**: `KSI-MLA-OSM`, `KSI-MLA-LET`, `KSI-MLA-EVC`, `KSI-SCR-MON`, `KSI-SVC-VRI`, `KSI-CNA-EIS`, `KSI-CNA-IBP`.
 4. **Hard or dependent on things we do not have**: `KSI-IAM-ELP` and `KSI-IAM-JIT` (50+ related controls each and real permission analysis), `KSI-IAM-APM` (the identity provider is outside AWS), `KSI-SVC-VCM` (probably needs cluster-side access).

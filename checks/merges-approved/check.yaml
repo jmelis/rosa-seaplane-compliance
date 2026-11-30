@@ -1,0 +1,91 @@
+id: merges-approved
+title: Every pull request merged to the default branch on the day evaluated (one UTC day) must have carried
+  a non-author approval and passed required status checks. A day with no merge has nothing to review.
+kind: event
+targets: repos
+frequency: daily
+requirements:
+- id: KSI-CMT-VTD
+  why: Confirms the validation gate held on every real merge, not just in config.
+- id: KSI-CMT-LMC
+  why: The per-merge review/status-check trail is the monitored record of modifications.
+description: 'This check judges a normalized `approved_by`, built from GitHub approving reviews and Prow
+  `/lgtm` history. A Prow approval counts only when both the `lgtm` and `approved` labels are present
+  and a non-author, non-bot account has an unretracted `/lgtm` or `/approve` in a comment or review body
+  made before the merge. A bot that labels its own PR has no human approver and is reported, unless the
+  documented **automation exemption** (`checks/merges-approved/automation.yaml`) applies. That needs all
+  five facts: the author is allowlisted; the repo''s Tide config has a dedicated approval-requiring query
+  for it; the approval labels are present; the merge bot merged it; and every commit is the author''s
+  own with a valid signature. Failing required checks and self-merges are still reported. Results state
+  how many merges relied on the exemption, and that its approval is pending until a person other than
+  the proposer fills `approved-by`. The check also judges only the status checks the branch protection
+  **requires**, on each PR''s last commit; only a success passes (neutral, skipped, pending and never-reported
+  are reported). The overall rollup is not judged: on a merged PR it includes items that never resolve,
+  such as the merge bot''s own pending status. In a private repository a fine-grained token cannot read
+  check runs, so only commit statuses are judged and anything else is reported as incomplete evidence,
+  never as a pass or a failure.'
+limits:
+- Merges by an administrator who bypasses the merge gate look like ordinary merges. Telling them apart
+  needs the organization audit log, which is not read.
+- Commits pushed straight to the default branch are not pull requests, so this check cannot see them.
+  The configuration check is what is meant to forbid them.
+- Only pull requests merged into the default branch on the one UTC day collected (default yesterday, RSC_DATE)
+  are examined. A day with no merge is a complete, empty collection and passes. Pages are read, newest
+  update first, down to the start of the day; collection fails, rather than truncating silently, past
+  20 pages of 50 merged pull requests, so a day deep in a busy repository's history cannot always be recovered.
+- Approvals, required checks and the automation exemption's facts are read when the collector runs, not
+  as they were on the day. A backfilled day is judged with today's configuration and a late `/lgtm` counts.
+- Approval history is read up to 100 comments and 50 reviews per pull request, and labels up to 50. A
+  longer history sets history_truncated, and an approval beyond the cap would be missing from the evidence.
+- Prow approvals are judged from the labels present now and from commands in comments and review bodies
+  made before the merge. The history of labels being added and removed is not replayed.
+- The automation exemption's commit check reads up to 100 commits per pull request. A pull request with
+  more cannot meet it.
+- Only the checks the branch protection requires are judged, on each PR's last commit. The required list
+  is read from the current protection configuration, which may differ from the configuration at the time
+  of the merge.
+- A repository with no required checks configured, or no branch protection, produces no status-check finding
+  here, because the merge-gate requirement (merge-gate-enforced) reports the missing requirement.
+- Only a success counts as passed for a required check. A check run that concluded neutral or skipped
+  is reported, although GitHub itself lets it satisfy the requirement.
+- Status contexts are read up to 100 per PR, and up to 4 more pages of 100 (RSC_CONTEXT_PAGES_MAX). A
+  PR with more is reported as incomplete, never as a pass.
+- In a private repository a fine-grained token cannot read check runs, and GitHub then refuses the per-check
+  connection, so only commit statuses (which is what Prow's ci/prow checks are) are judged. A required
+  check that is not a commit status is then reported as incomplete evidence, not as passing and not as
+  failing.
+- Checks that finish after the merge cannot have blocked it. A required check still pending on a merged
+  PR is reported, which is also how a check that is never going to report shows up.
+rules:
+  merge-review.no-approval:
+    kind: violation
+    title: Merged without a non-author approval
+    fix: 'Require approval from someone other than the author before merge, and make the merge gate mandatory
+      so it cannot be skipped. For a bot-authored change, either have a person approve it, or meet every
+      condition of the documented automation exemption (checks/merges-approved/automation.yaml): the message
+      names the conditions that were not met.'
+  merge-review.self-merge:
+    kind: violation
+    title: Merged by its own author, bypassing the merge gate
+    fix: Do not merge your own pull request by hand. Let the merge bot merge it once it has an independent
+      approval, and restrict manual merges so the gate cannot be skipped.
+  merge-review.required-check-not-passing:
+    kind: violation
+    title: Merged with a required status check not passing
+    fix: 'A check the branch protection requires was not successful on the PR''s last commit: failure,
+      still pending, missing (it never reported), or neutral/skipped. Only a success counts: GitHub itself
+      lets neutral and skipped satisfy a required check, but then the check asserted nothing. Find out
+      why the check failed or did not run, and stop merges that skip it by enforcing the protection for
+      administrators and restricting who may merge. The required list is today''s configuration, which
+      may differ from the one in force at the time of the merge: a ''missing'' result on older PRs may
+      only mean the check did not exist or was not yet required when they merged, so compare the merge
+      date with when the requirement was added. ''Missing'' on a recent PR, or on every required check
+      at once, means it was merged before CI reported.'
+  merge-review.checks-incomplete:
+    kind: incomplete
+    title: The status checks on a merged PR could not all be read
+    fix: 'Either the PR''s last commit has more status contexts than the collector reads (raise RSC_CONTEXT_PAGES_MAX
+      and re-run), or the repository''s check runs cannot be read with this token, so a required check
+      that is not a commit status cannot be seen (a private repository and a fine-grained token: use a
+      token or app that can read check runs). Either way the PR cannot be judged, which is never read
+      as a pass.'

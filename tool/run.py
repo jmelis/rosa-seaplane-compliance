@@ -1,0 +1,189 @@
+"""Collect and evaluate one target at a time, then publish a complete run folder."""
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+import yaml
+
+from . import checks, day, environment
+from .evaluate import evaluate
+from .fedramp import ROOT
+
+PRECEDENCE = ["pass", "incomplete", "error", "fail"]
+
+
+def timestamp():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def collect(folder, target, env, timeout, stderr):
+    with subprocess.Popen([folder / "collect", target], cwd=env["RSC_ROOT"], env=env,
+                          stdout=subprocess.DEVNULL, stderr=stderr, start_new_session=True) as proc:
+        try:
+            rc = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+            raise ValueError(f"collector timed out after {timeout:g} seconds") from None
+        if rc:
+            raise ValueError(f"collector exited {rc}")
+
+
+def target_result(root, tmp, check, target, env_name, date):
+    key, name = check["id"], target["name"]
+    filename = quote(name, safe="")
+    evidence = tmp / "evidence" / key / (filename + ".json")
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    folder = root / "checks" / key
+    env = dict(os.environ, RSC_ROOT=str(root), RSC_CHECK=key, RSC_TARGET=name,
+               RSC_ENV=env_name, RSC_OUT=str(evidence))
+    env.pop("RSC_DATE", None)
+    if check["kind"] == "event":
+        env["RSC_DATE"] = date
+    if target["account"]:
+        env.update(AWS_PROFILE=f"rsc-{target['account']}-ro", RSC_ACCOUNT=target["account"])
+    with tempfile.TemporaryFile(mode="w+", errors="replace") as stderr:
+        try:
+            collect(folder, name, env, check.get("timeout-minutes", 30) * 60, stderr)
+            doc = json.loads(evidence.read_text())
+            if (not isinstance(doc, dict) or doc.get("check") != key or doc.get("target") != name
+                    or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(doc.get("collected_at")))
+                    or check["kind"] == "event" and doc.get("covers_date") != date):
+                raise ValueError("evidence does not match the collector contract")
+            datetime.strptime(doc["collected_at"], "%Y-%m-%dT%H:%M:%SZ")
+            vet = subprocess.run(["cue", "vet", "-c", folder / "schema.cue", evidence],
+                                 capture_output=True, text=True, timeout=60)
+            if vet.returncode:
+                raise ValueError("evidence schema: " + vet.stderr.strip())
+            denials = evaluate(folder, evidence, check)
+            kinds = {item["kind"] for item in denials}
+            result = "fail" if "violation" in kinds else "incomplete" if denials else "pass"
+            return {"result": result, "denials": denials}
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            stderr.seek(0)
+            lines = stderr.read().splitlines()[-20:]
+            reason = str(error)
+            if lines:
+                reason += ": " + lines[-1]
+            log = tmp / "logs" / key / (filename + ".log")
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("\n".join(lines or str(error).splitlines()[-20:]) + "\n")
+            if "Kerberos authentication failed" in "\n".join(lines):
+                reason = "Kerberos authentication failed. Run kinit and retry."
+            # An interrupted collector can leave a partial document.
+            if evidence.exists() and not _valid_json(evidence):
+                evidence.unlink()
+            return {"result": "error", "error": " ".join(reason.splitlines())[:500]}
+
+
+def _valid_json(path):
+    try:
+        json.loads(path.read_text())
+        return True
+    except ValueError:
+        return False
+
+
+def findings(record, catalog):
+    lines = [f"# Findings for {record['run_id']}", ""]
+    for key, check in record["checks"].items():
+        if check["result"] == "pass":
+            continue
+        lines += [f"## {key}", ""]
+        if not check["targets"]:
+            lines.append("Error: no configured targets.")
+        for name, target in check["targets"].items():
+            if target["result"] == "error":
+                lines.append(f"- {name} (error): {target['error']}")
+            for denial in target.get("denials", []):
+                rule = catalog[key]["rules"].get(denial["rule"], {})
+                lines.append(f"- {name} ({denial['kind']}): {rule.get('title', denial['rule'])}. "
+                             f"{denial['message']} {rule.get('fix', '')}")
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def conftest_version():
+    path = shutil.which("conftest")
+    if not path:
+        return "unavailable"
+    proc = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=10)
+    match = re.search(r"(?im)^conftest:\s*(\S+)", proc.stdout)
+    version = match[1] if match else "unknown"
+    # go install does not set the release build's version flag.
+    if version == "dev" and shutil.which("go"):
+        info = subprocess.run(["go", "version", "-m", path], capture_output=True, text=True, timeout=10)
+        module = re.search(r"mod\s+github.com/open-policy-agent/conftest\s+v(\S+)", info.stdout)
+        if module:
+            return module[1]
+    return version
+
+
+def run(root, env, catalog, date):
+    started = timestamp()
+    run_id = started.replace("-", "").replace(":", "")
+    runs = root / "runs"
+    runs.mkdir(exist_ok=True)
+    tmp = runs / (".tmp-" + run_id)
+    tmp.mkdir(mode=0o700)
+    dest = runs / date / run_id
+    try:
+        if any(runs.glob(f"*/{run_id}")):
+            raise ValueError("a run with this start time already exists")
+        versions = {"conftest": conftest_version()}
+        prowler = root / "checks/change-logging/prowler.yaml"
+        if prowler.exists():
+            versions["prowler"] = yaml.safe_load(prowler.read_text())["prowler-version"]
+        record = dict(run_id=run_id, environment=env["name"], covers_date=date, started_at=started,
+                      tools=versions, checks={})
+        for key, check in catalog.items():
+            results = {target["name"]: target_result(root, tmp, check, target, env["name"], date)
+                       for target in environment.targets(env, check["targets"])}
+            counts = Counter(t["result"] for t in results.values())
+            result = max(counts, key=PRECEDENCE.index, default="error")
+            record["checks"][key] = dict(kind=check["kind"], result=result, targets=results)
+            print(f"{key:<24} {check['kind']:<6} {result:<12} " +
+                  " ".join(f"{s}={counts[s]}" for s in PRECEDENCE), flush=True)
+        record["finished_at"] = timestamp()
+        (tmp / "results.json").write_text(json.dumps(record, indent=2) + "\n")
+        (tmp / "findings.md").write_text(findings(record, catalog))
+        dest.parent.mkdir(exist_ok=True)
+        tmp.rename(dest)
+        print(dest)
+        return dest
+    finally:
+        if tmp.exists():
+            shutil.rmtree(tmp)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--env", default=os.environ.get("ENV") or "integration")
+    parser.add_argument("--date", default=os.environ.get("DATE"))
+    parser.add_argument("--check", default=os.environ.get("CHECK"))
+    args = parser.parse_args()
+    date = day.covers_date(args.date)
+    env = environment.load(args.env)
+    catalog = checks.load()
+    if args.check:
+        if args.check not in catalog:
+            raise ValueError(f"unknown check {args.check}")
+        catalog = {args.check: catalog[args.check]}
+    if not os.getenv("RSC_AWS_READY") and any(c["targets"] != "repos" and environment.targets(env, c["targets"])
+                                             for c in catalog.values()):
+        command = [sys.executable, "-m", "tool", "run", "--env", args.env, "--date", date]
+        if args.check:
+            command.extend(["--check", args.check])
+        return subprocess.run([sys.executable, "-m", "tool.aws_access", "exec", "--env", args.env,
+                               "--", *command], env={**os.environ, "RSC_AWS_READY": "1"}).returncode
+    run(ROOT, env, catalog, date)
