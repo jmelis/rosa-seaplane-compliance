@@ -110,3 +110,7 @@ aws-role:
 image:
 	$(RENDER_CONFIG)
 	podman build -t $(IMAGE) -f containers/complyctl/Containerfile .
+
+.PHONY: sync
+sync:
+	$(PYTHON) -m tool.sync

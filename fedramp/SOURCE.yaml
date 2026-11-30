@@ -1,0 +1,17 @@
+repository: FedRAMP/rules
+commit: 64fa769510416fa75fd00a4689466094265b8083
+version: 2026.11.02.01
+last_updated: '2026-11-02'
+schemas:
+- https://fedramp.gov/schemas/fedramp-accepted-vulnerability-info-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-advisor-information-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-assessor-information-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-certification-package-overview-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-common-definitions-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-historical-ver-activity-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-incident-report-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-ongoing-certification-report-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-security-decision-record-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-significant-change-notifications-schema-2026-06-24.json
+- https://fedramp.gov/schemas/fedramp-vulnerability-detail-report-schema-2026-06-24.json
+fetched_at: '2026-11-30T13:49:37Z'
