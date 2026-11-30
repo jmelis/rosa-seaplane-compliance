@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 import sys
 sys.path.insert(0, str(ROOT / "lib"))
-AR1, AR2 = "merge-gate-enforced", "merges-approved"
+GATE, MERGES = "merge-gate-enforced", "merges-approved"
 
 # A stand-in for `gh` keyed on the repository name: *ok* works, *unprot* is a
 # branch with no protection, anything else is refused.
@@ -158,7 +158,7 @@ TIDE_BOT_WITHOUT_LABELS = TIDE + """  - author: dep-bot
 
 
 class ApprovalGate(unittest.TestCase):
-    """How the AR01 collector normalizes the approval requirement and its enforcement."""
+    """How the merge gate collector normalizes the approval requirement and its enforcement."""
 
     def collect(self, protection=None, prow=None, forbid_prow=False):
         c = Collectors()
@@ -171,12 +171,12 @@ class ApprovalGate(unittest.TestCase):
             (c.fake_dir / "prow" / "o__ok-g___prowconfig.yaml").write_text(prow)
         if forbid_prow:
             (c.fake_dir / "prow-forbidden").write_text("")
-        res = c.run_collector(AR1, ["o/ok-g"])
+        res = c.run_collector(GATE, ["o/ok-g"])
         self.c = c
         return res
 
     def gate(self):
-        return json.loads((self.c.out / AR1 / "ok-g.json").read_text())["approval_gate"]
+        return json.loads((self.c.out / GATE / "ok-g.json").read_text())["approval_gate"]
 
     def test_tide_gate_not_enforced_on_github(self):
         self.assertEqual(self.collect(prow=TIDE).returncode, 0)
@@ -213,6 +213,4 @@ class ApprovalGate(unittest.TestCase):
     def test_failing_to_read_prow_config_is_an_error_not_no_gate(self):
         res = self.collect(prow=TIDE, forbid_prow=True)
         self.assertNotEqual(res.returncode, 0)  # the only repo failed
-        self.assertFalse((self.c.out / AR1 / "ok-g.json").exists())
-
-
+        self.assertFalse((self.c.out / GATE / "ok-g.json").exists())

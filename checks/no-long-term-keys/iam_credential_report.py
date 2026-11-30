@@ -2,10 +2,10 @@
 """Normalize an IAM credential report into principal-credentials evidence.
 
     aws iam get-credential-report --output json | \\
-        iam_credential_report.py --check <AR id> --target <logical account name>
+        iam_credential_report.py --check <check id> --target <logical account name>
 
 Reads the `get-credential-report` JSON on stdin and prints the evidence document
-described in schemas/principal-credentials.cue. Only access keys are recorded:
+described in schema.cue. Only access keys are recorded:
 console passwords and MFA belong to people and are out of scope for the control.
 The root user is a principal like any other (its keys count).
 
@@ -39,7 +39,7 @@ def parse_bool(value: str, column: str, user: str) -> bool:
     raise ReportError(f"unexpected value {value!r} in {column} for {user!r}")
 
 
-def normalize(report: dict, ar: str, target: str, now: datetime = None) -> dict:
+def normalize(report: dict, check_id: str, target: str, now: datetime = None) -> dict:
     try:
         text = base64.b64decode(report["Content"]).decode()
     except (KeyError, ValueError, UnicodeDecodeError) as e:
@@ -63,7 +63,7 @@ def normalize(report: dict, ar: str, target: str, now: datetime = None) -> dict:
     now = now or datetime.now(timezone.utc)
     generated = report.get("GeneratedTime") or now.strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
-        "check": ar,
+        "check": check_id,
         "collected_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "target": target,
         "target_type": "aws-account",

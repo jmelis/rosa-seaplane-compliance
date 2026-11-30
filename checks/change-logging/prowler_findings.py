@@ -2,12 +2,12 @@
 """Run the Prowler checks for one assessment requirement in one account, and
 normalize the result into prowler-findings evidence.
 
-    prowler_findings.py --check <AR id> --target <logical account name> \\
+    prowler_findings.py --check <check id> --target <logical account name> \\
         --profile <read-only profile> --regions us-east-1[,..] [--prowler PATH]
 
 Which checks run, and the one Prowler version allowed, come from
 checks/change-logging/prowler.yaml (with the reasons). Prints the evidence document
-described in schemas/prowler-findings.cue.
+described in schema.cue.
 
 Safeguards, so that nothing reads as a pass that should not:
   * only a read-only profile (name ending "-ro") is accepted;
@@ -32,8 +32,7 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-CHECKS_FILE = ROOT / "checks/change-logging/prowler.yaml"
+CHECKS_FILE = Path(__file__).with_name("prowler.yaml")
 ID_RE = re.compile(r"[0-9]{12}")
 DETAIL_MAX = 300
 
@@ -46,13 +45,13 @@ def mask(text) -> str:
     return ID_RE.sub("<account>", str(text if text is not None else ""))
 
 
-def load_checks(ar: str, path: Path = CHECKS_FILE) -> tuple:
+def load_checks(check_id: str, path: Path = CHECKS_FILE) -> tuple:
     """(pinned version, [check ids]) for an assessment requirement."""
     doc = yaml.safe_load(Path(path).read_text()) or {}
     version = str(doc.get("prowler-version") or "")
-    entry = (doc.get("checks-by-id") or {}).get(ar)
+    entry = (doc.get("checks-by-id") or {}).get(check_id)
     if not version or not entry or not entry.get("checks"):
-        raise ProwlerError(f"{ar}: no pinned version or no checks in {path}")
+        raise ProwlerError(f"{check_id}: no pinned version or no checks in {path}")
     return version, [c["id"] for c in entry["checks"]]
 
 
@@ -125,11 +124,11 @@ def run_prowler(binary: str, profile: str, regions: list, checks: list, timeout:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def collect(ar: str, target: str, profile: str, regions: list, binary: str, timeout: int,
+def collect(check_id: str, target: str, profile: str, regions: list, binary: str, timeout: int,
             checks_file: Path = CHECKS_FILE, now: datetime = None) -> dict:
     if not profile.endswith("-ro"):
         raise ProwlerError(f"refusing profile {profile!r}: only a read-only (-ro) profile may be used")
-    pinned, checks = load_checks(ar, checks_file)
+    pinned, checks = load_checks(check_id, checks_file)
     version = installed_version(binary)
     if version != pinned:
         raise ProwlerError(f"Prowler {version} is installed but {pinned} is pinned in checks/change-logging/prowler.yaml; "
@@ -137,7 +136,7 @@ def collect(ar: str, target: str, profile: str, regions: list, binary: str, time
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     ocsf = run_prowler(binary, profile, regions, checks, timeout)
     return {
-        "check": ar,
+        "check": check_id,
         "collected_at": now,
         "target": target,
         "target_type": "aws_accounts",

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AR = "no-long-term-keys"
+CHECK = "no-long-term-keys"
 HEADER = "user,arn,password_enabled,access_key_1_active,access_key_2_active"
 
 # A stand-in for the aws CLI keyed on the profile: what each integration account returns.
@@ -61,27 +61,27 @@ class AwsCollector(unittest.TestCase):
 
     def run_collector(self):
         env = dict(os.environ, PATH=f"{self.tmp.name}/bin:{os.environ['PATH']}", FAKE_AWS_DIR=str(self.fake),
-                     # skip the re-exec into the temporary AWS config: the stub stands in for it
-                   RSC_ENV="integration", 
+
+                   RSC_ENV="integration",
                    RSC_CREDENTIAL_REPORT_TRIES="2", RSC_CREDENTIAL_REPORT_SLEEP="0")
         target = "regional"
-        out = Path(self.tmp.name) / "out" / AR / f"{target}.json"
+        out = Path(self.tmp.name) / "out" / CHECK / f"{target}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        env.update(RSC_ROOT=str(ROOT), RSC_OUT=str(out), RSC_CHECK=AR, RSC_TARGET=target,
+        env.update(RSC_ROOT=str(ROOT), RSC_OUT=str(out), RSC_CHECK=CHECK, RSC_TARGET=target,
                    RSC_ACCOUNT="regional", AWS_PROFILE="rsc-regional-ro")
-        return subprocess.run([ROOT / "checks" / AR / "collect", target], env=env, capture_output=True, text=True)
+        return subprocess.run([ROOT / "checks" / CHECK / "collect", target], env=env, capture_output=True, text=True)
 
 
     def evidence(self, name):
-        return json.loads((self.out / AR / f"{name}.json").read_text())
+        return json.loads((self.out / CHECK / f"{name}.json").read_text())
 
 
-    def test_evidence_is_normalized_and_declares_its_ar(self):
+    def test_evidence_is_normalized_and_declares_its_check(self):
         for a in ("central", "regional", "management-mc01"):
             self.account(a, ACTIVE_KEY if a == "regional" else CLEAN)
         self.run_collector()
         ev = self.evidence("regional")
-        self.assertEqual((ev["check"], ev["target"], ev["collection"]["complete"]), (AR, "regional", True))
+        self.assertEqual((ev["check"], ev["target"], ev["collection"]["complete"]), (CHECK, "regional", True))
         svc = next(p for p in ev["principals"] if p["name"] == "svc")
         self.assertEqual([c["active"] for c in svc["credentials"]], [True, False])
 
@@ -93,14 +93,14 @@ class AwsCollector(unittest.TestCase):
         res = self.run_collector()
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("not ready", res.stderr)
-        self.assertFalse((self.out / AR / "regional.json").exists())
+        self.assertFalse((self.out / CHECK / "regional.json").exists())
 
     def test_a_malformed_report_is_an_error_not_evidence(self):
         self.account("central", CLEAN)
         self.account("regional", report("only-a-user,arn:y,false,false,false"))  # no root row
         self.account("management-mc01", CLEAN)
         self.run_collector()
-        self.assertFalse((Path(self.tmp.name) / "out" / AR / "regional.json").read_text())
+        self.assertFalse((Path(self.tmp.name) / "out" / CHECK / "regional.json").read_text())
 
     def test_all_accounts_failing_fails_the_collector(self):
         for a in ("central", "regional", "management-mc01"):
@@ -118,6 +118,3 @@ class AwsCollector(unittest.TestCase):
             self.assertTrue(profile.startswith("rsc-") and profile.endswith("-ro"), line)
             self.assertNotIn("-admin", line)
             self.assertTrue(("generate-credential-report" in line) or ("get-credential-report" in line), line)
-
-
-

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect deployed-workload health evidence for one cluster.
 
-    argocd_health.py --check <AR id> --target <cluster> --profile <read-only profile>
+    argocd_health.py --check <check id> --target <cluster> --profile <read-only profile>
                      --region us-east-1 [--lookback-minutes 30] [--freshness-seconds 300]
                      [--step-seconds 60]
 
@@ -246,7 +246,7 @@ def state_of(states: list) -> tuple:
     return "unknown", "unknown"
 
 
-def build_evidence(ar: str, target: str, now: datetime, lookback_minutes: int, freshness_seconds: int, step_seconds: int,
+def build_evidence(check_id: str, target: str, now: datetime, lookback_minutes: int, freshness_seconds: int, step_seconds: int,
                    age, current: dict, windowed: dict, steps: int, problems: list) -> dict:
     start_covered = {i for per_app in windowed.values() for i in per_app}
     window_coverage = len(start_covered) / steps if steps else 0.0
@@ -266,7 +266,7 @@ def build_evidence(ar: str, target: str, now: datetime, lookback_minutes: int, f
         applications.append({"name": key[0], "project": key[1], "sync_state": sync, "health_state": health, **verdict})
     gone = len([k for k in windowed if k not in current])
     return {
-        "check": ar,
+        "check": check_id,
         "collected_at": utc_iso(now.timestamp()),
         "target": target,
         "target_type": TARGET_TYPE,
@@ -288,7 +288,7 @@ def build_evidence(ar: str, target: str, now: datetime, lookback_minutes: int, f
     }
 
 
-def collect(metrics: Metrics, ar: str, target: str, now: datetime, lookback_minutes: int, freshness_seconds: int,
+def collect(metrics: Metrics, check_id: str, target: str, now: datetime, lookback_minutes: int, freshness_seconds: int,
             step_seconds: int) -> dict:
     if not CLUSTER_RE.fullmatch(target):
         raise CollectionError("the cluster name is not a plain identifier")
@@ -303,7 +303,7 @@ def collect(metrics: Metrics, ar: str, target: str, now: datetime, lookback_minu
         windowed = timeline(metrics.range(selector, start, end, step_seconds), start, step_seconds, steps)
     except MetricsError as e:
         problems.append(f"could not read the metrics: {e}")
-    return build_evidence(ar, target, now, lookback_minutes, freshness_seconds, step_seconds, age, current, windowed, steps, problems)
+    return build_evidence(check_id, target, now, lookback_minutes, freshness_seconds, step_seconds, age, current, windowed, steps, problems)
 
 
 def main() -> None:

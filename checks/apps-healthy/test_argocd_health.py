@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "lib"))
 
 import argocd_health as h  # noqa: E402
 
-AR = "apps-healthy"
+CHECK = "apps-healthy"
 NOW = datetime(2026, 11, 25, 10, 0, 0, tzinfo=timezone.utc)
 END = int(NOW.timestamp())
 STEP, MINUTES = 60, 30
@@ -64,7 +64,7 @@ class FakeMetrics:
 
 
 def collect(metrics):
-    return h.collect(metrics, AR, "example-cluster", NOW, MINUTES, 300, STEP)
+    return h.collect(metrics, CHECK, "example-cluster", NOW, MINUTES, 300, STEP)
 
 
 def app(evidence, name):
@@ -190,7 +190,7 @@ class Evidence(unittest.TestCase):
         self.assertTrue(e["collection"]["complete"])
         self.assertEqual(e["collection"]["problems"], [])
         self.assertTrue(all(not a["unhealthy_for_window"] and not a["stuck_progressing_for_window"] for a in e["applications"]))
-        self.assertEqual((e["target"], e["target_type"], e["check"]), ("example-cluster", "deployment-cluster", AR))
+        self.assertEqual((e["target"], e["target_type"], e["check"]), ("example-cluster", "deployment-cluster", CHECK))
         self.assertEqual((e["collection"]["window_minutes"], e["collection"]["steps"]), (MINUTES, STEPS))
 
     def test_whole_window_flags_land_on_the_right_application(self):
@@ -265,7 +265,7 @@ class Evidence(unittest.TestCase):
     def test_a_cluster_name_cannot_inject_promql(self):
         for bad in ('x"} or vector(1) #', "a b", "", "a" * 64):
             with self.assertRaises(h.CollectionError):
-                h.collect(FakeMetrics(), AR, bad, NOW, MINUTES, 300, STEP)
+                h.collect(FakeMetrics(), CHECK, bad, NOW, MINUTES, 300, STEP)
 
     def test_evidence_never_carries_ids_urls_arns_or_the_tools_cluster_url(self):
         e = collect(FakeMetrics(current=[instant("a", OK)], matrix=[whole("a", OK)]))
@@ -433,7 +433,7 @@ class Main(unittest.TestCase):
             h.main()
         return json.loads(out.getvalue())
 
-    BASE = ["--check", AR, "--target", "example-cluster", "--profile", "rsc-regional-ro", "--region", "us-east-1"]
+    BASE = ["--check", CHECK, "--target", "example-cluster", "--profile", "rsc-regional-ro", "--region", "us-east-1"]
 
     def test_prints_evidence_and_makes_only_read_calls(self):
         aws = FakeAws(apis=[{"id": "abc123", "name": "regional-rhobs"}], creds=CREDS)
@@ -446,7 +446,7 @@ class Main(unittest.TestCase):
     def test_only_read_only_profiles_are_accepted(self):
         for profile in ("rsc-regional-admin", "rsc-admin", "default", "rsc-regional-ro; rm", "personal"):
             with self.assertRaises(SystemExit) as cm:
-                self.run_main(["--check", AR, "--target", "example-cluster", "--profile", profile, "--region", "us-east-1"])
+                self.run_main(["--check", CHECK, "--target", "example-cluster", "--profile", profile, "--region", "us-east-1"])
             self.assertIn("read-only", str(cm.exception))
 
     def test_discovery_failure_is_an_error_and_prints_no_evidence(self):

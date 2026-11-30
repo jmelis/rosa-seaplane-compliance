@@ -195,7 +195,7 @@ class Lookups(unittest.TestCase):
         slept = []
         f = FakeAws(users=["svc"], keys={"svc": [(KEY_A, "Active")]}, events={KEY_A: [[], []]})
         aws = k.Aws("p", interval=10, retries=0, backoff=0, run=f.run, sleep=slept.append)
-        k.collect(aws, "ar", "t", span(30), ["us-east-1"], NOW)
+        k.collect(aws, "check_id", "t", span(30), ["us-east-1"], NOW)
         self.assertTrue(slept and all(0 < s <= 10 for s in slept))
 
 

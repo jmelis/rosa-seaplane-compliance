@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 import sys
 sys.path.insert(0, str(ROOT / "lib"))
-AR1, AR2 = "merge-gate-enforced", "merges-approved"
+GATE, MERGES = "merge-gate-enforced", "merges-approved"
 
 # A stand-in for `gh` keyed on the repository name: *ok* works, *unprot* is a
 # branch with no protection, anything else is refused.
@@ -154,16 +154,16 @@ TIDE = """tide:
 
 
 class Approval(unittest.TestCase):
-    """How the AR02 collector normalizes GitHub and Prow approvals."""
+    """How the merge review collector normalizes GitHub and Prow approvals."""
 
     def collect(self, node, repo="o/ok-x"):
         c = Collectors()
         c.setUp()
         self.addCleanup(c.tmp.cleanup)
         c.graphql("ok-x", page([node]))
-        res = c.run_collector(AR2, [repo])
+        res = c.run_collector(MERGES, [repo])
         self.assertEqual(res.returncode, 0, res.stderr)
-        prs = json.loads((c.out / AR2 / "ok-x.json").read_text())["pull_requests"]
+        prs = json.loads((c.out / MERGES / "ok-x.json").read_text())["pull_requests"]
         self.assertEqual(len(prs), 1)
         return prs[0]
 
@@ -254,8 +254,8 @@ class Approval(unittest.TestCase):
         c.setUp()
         self.addCleanup(c.tmp.cleanup)
         c.graphql("ok-x", page([pr(1), pr(2, at=old)]))
-        c.run_collector(AR2, ["o/ok-x"])
-        prs = json.loads((c.out / AR2 / "ok-x.json").read_text())["pull_requests"]
+        c.run_collector(MERGES, ["o/ok-x"])
+        prs = json.loads((c.out / MERGES / "ok-x.json").read_text())["pull_requests"]
         self.assertEqual([p["number"] for p in prs], [1])
 
     def test_pagination_follows_until_the_day_is_covered(self):
@@ -265,22 +265,22 @@ class Approval(unittest.TestCase):
         self.addCleanup(c.tmp.cleanup)
         c.graphql("ok-x", page([pr(1), pr(2)], has_next=True))
         c.graphql("ok-x.2", page([pr(3), pr(4, at=old)], has_next=True, cursor="c2"))
-        c.run_collector(AR2, ["o/ok-x"])
-        prs = json.loads((c.out / AR2 / "ok-x.json").read_text())["pull_requests"]
+        c.run_collector(MERGES, ["o/ok-x"])
+        prs = json.loads((c.out / MERGES / "ok-x.json").read_text())["pull_requests"]
         self.assertEqual([p["number"] for p in prs], [1, 2, 3])
 
 
 class OneDay(unittest.TestCase):
-    """AR02 is an event collector: the evidence holds exactly the PRs merged in [day 00:00:00Z, next day 00:00:00Z)."""
+    """The collector covers events: the evidence holds exactly the PRs merged in [day 00:00:00Z, next day 00:00:00Z)."""
 
     def collect(self, nodes, has_next=False, extra_env=None, repo="o/ok-x"):
         c = Collectors()
         c.setUp()
         self.addCleanup(c.tmp.cleanup)
         c.graphql("ok-x", page(nodes, has_next=has_next))
-        res = c.run_collector(AR2, [repo], extra_env)
+        res = c.run_collector(MERGES, [repo], extra_env)
         self.c, self.res = c, res
-        f = c.out / AR2 / "ok-x.json"
+        f = c.out / MERGES / "ok-x.json"
         return json.loads(f.read_text()) if f.is_file() else None
 
     def test_half_open_boundaries(self):
@@ -289,7 +289,7 @@ class OneDay(unittest.TestCase):
         doc = self.collect(nodes)
         self.assertEqual([p["number"] for p in doc["pull_requests"]], [2, 3])
 
-    def test_the_day_and_window_are_in_the_evidence_and_the_manifest(self):
+    def test_the_day_and_window_are_in_the_evidence(self):
         doc = self.collect([pr(1)])
         self.assertEqual(doc["covers_date"], DAY_DATE)
         self.assertEqual(doc["window"], {"start": f"{DAY_DATE}T00:00:00Z", "end": f"{(TODAY - timedelta(days=2)).isoformat()}T00:00:00Z"})
@@ -312,18 +312,18 @@ class OneDay(unittest.TestCase):
         for name in ["ok-x"] + [f"ok-x.{i}" for i in range(2, 3)]:
             c.graphql(name, page(nodes, has_next=True))
         # the fake serves the same page for every cursor, always newer than the day: the cap is reached
-        c.run_collector(AR2, ["o/ok-x"])
+        c.run_collector(MERGES, ["o/ok-x"])
         self.assertNotEqual(c.last.returncode, 0)
-        self.assertFalse((c.out / AR2 / "ok-x.json").exists())
+        self.assertFalse((c.out / MERGES / "ok-x.json").exists())
 
     def test_a_bad_date_fails_before_anything_is_collected(self):
         for bad in (TODAY.isoformat(), "2026-02-30", "last tuesday"):
             c = Collectors()
             c.setUp()
             self.addCleanup(c.tmp.cleanup)
-            res = c.run_collector(AR2, ["o/ok-a"], {"RSC_DATE": bad})
+            res = c.run_collector(MERGES, ["o/ok-a"], {"RSC_DATE": bad})
             self.assertNotEqual(res.returncode, 0, bad)
-            self.assertFalse((c.out / AR2 / "ok-a.json").exists())
+            self.assertFalse((c.out / MERGES / "ok-a.json").exists())
 
 
 if __name__ == "__main__":
@@ -383,7 +383,7 @@ def ctx_page(nodes, has_next=False, cursor="cur2"):
 
 
 class RequiredChecks(unittest.TestCase):
-    """AR02 judges only the checks the branch protection requires, on each PR's last commit."""
+    """The policy judges only the checks the branch protection requires, on each PR's last commit."""
 
     def collect(self, nodes, protection=None, protection_err=None, extra_env=None, pages=None):
         c = Collectors()
@@ -396,9 +396,9 @@ class RequiredChecks(unittest.TestCase):
             (c.fake_dir / "protection-ok-x.err").write_text(protection_err)
         for name, body in (pages or {}).items():
             (c.fake_dir / f"ctx.{name}.json").write_text(json.dumps(body))
-        res = c.run_collector(AR2, ["o/ok-x"], extra_env=extra_env)
+        res = c.run_collector(MERGES, ["o/ok-x"], extra_env=extra_env)
         self.c, self.res = c, res
-        path = c.out / AR2 / "ok-x.json"
+        path = c.out / MERGES / "ok-x.json"
         return json.loads(path.read_text()) if path.is_file() else None
 
     def checks(self, doc, number=1):
@@ -418,9 +418,9 @@ class RequiredChecks(unittest.TestCase):
         c.setUp()
         self.addCleanup(c.tmp.cleanup)
         c.graphql("unprot", page([pr(1)]))
-        res = c.run_collector(AR2, ["o/unprot"])
+        res = c.run_collector(MERGES, ["o/unprot"])
         self.assertEqual(res.returncode, 0, res.stderr)
-        doc = json.loads((c.out / AR2 / "unprot.json").read_text())
+        doc = json.loads((c.out / MERGES / "unprot.json").read_text())
         self.assertEqual((doc["branch_protected"], doc["required_contexts"], doc["pull_requests"][0]["required_checks"]),
                          (False, [], []))
 
@@ -525,9 +525,9 @@ class PrivateRepositoryChecks(unittest.TestCase):
         (c.fake_dir / "protection-ok-priv.json").write_text(json.dumps(protection))
         for oid, body in (statuses or {}).items():
             (c.fake_dir / f"status.{oid}.json").write_text(json.dumps(body))
-        res = c.run_collector(AR2, ["o/ok-priv"], extra_env=extra)
+        res = c.run_collector(MERGES, ["o/ok-priv"], extra_env=extra)
         self.c, self.res = c, res
-        path = c.out / AR2 / "ok-priv.json"
+        path = c.out / MERGES / "ok-priv.json"
         return json.loads(path.read_text()) if path.is_file() else None
 
     def test_required_statuses_are_judged_from_the_rest_fallback(self):
@@ -571,8 +571,8 @@ class PrivateRepositoryChecks(unittest.TestCase):
         self.addCleanup(c.tmp.cleanup)
         c.graphql("ok-pub", page([pr(1, contexts=[cr("ci/prow/a"), cr("ci/prow/b")])]))
         (c.fake_dir / "protection-ok-pub.json").write_text(json.dumps(self.REQ))
-        c.run_collector(AR2, ["o/ok-pub"])
-        doc = json.loads((c.out / AR2 / "ok-pub.json").read_text())
+        c.run_collector(MERGES, ["o/ok-pub"])
+        doc = json.loads((c.out / MERGES / "ok-pub.json").read_text())
         self.assertIs(doc["check_runs_readable"], True)
 
     def test_an_unrelated_graphql_failure_is_still_an_error(self):
@@ -580,7 +580,7 @@ class PrivateRepositoryChecks(unittest.TestCase):
         c = Collectors()
         c.setUp()
         self.addCleanup(c.tmp.cleanup)
-        res = c.run_collector(AR2, ["o/denied-x"])
+        res = c.run_collector(MERGES, ["o/denied-x"])
         self.assertNotEqual(res.returncode, 0)
 
 
@@ -598,9 +598,9 @@ class AutomationExemption(unittest.TestCase):
         (c.fake_dir / "prow" / "o__ok-x___prowconfig.yaml").write_text(tide)
         cfg = c.fake_dir / "automation.yaml"
         cfg.write_text(config or AUTOMATION_YAML)
-        res = c.run_collector(AR2, ["o/ok-x"], extra_env={"RSC_AUTOMATION_CONFIG": str(cfg)})
+        res = c.run_collector(MERGES, ["o/ok-x"], extra_env={"RSC_AUTOMATION_CONFIG": str(cfg)})
         self.assertEqual(res.returncode, 0, res.stderr)
-        doc = json.loads((c.out / AR2 / "ok-x.json").read_text())
+        doc = json.loads((c.out / MERGES / "ok-x.json").read_text())
         return doc["pull_requests"][0], doc["summary"]
 
     def good(self, **kw):
@@ -669,7 +669,7 @@ class AutomationExemption(unittest.TestCase):
         c.graphql("ok-x", page([self.good()]))
         cfg = c.fake_dir / "bad.yaml"
         cfg.write_text("change-authors:\n  - login: dep-bot\n")  # no rationale
-        res = c.run_collector(AR2, ["o/ok-x"], extra_env={"RSC_AUTOMATION_CONFIG": str(cfg)})
+        res = c.run_collector(MERGES, ["o/ok-x"], extra_env={"RSC_AUTOMATION_CONFIG": str(cfg)})
         self.assertNotEqual(res.returncode, 0)
         self.assertNotEqual(c.last.returncode, 0)
 

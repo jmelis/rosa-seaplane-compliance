@@ -1,9 +1,12 @@
 // Shape of the evidence apps-healthy is evaluated against: the state of the
 // applications deployed to one cluster, as the deployment tool reports it through the
+// platform's metrics, as collected by collect and
+// argocd_health.py. Matches fixtures/.
 //
 // States are normalized by the collector so the policy needs no knowledge of the
 // deployment tool: sync_state is synced | out-of-sync | unknown, health_state is
 // healthy | progressing | degraded | missing | suspended | unknown.
+//
 //
 // Never recorded: account IDs, the metrics API's ID or URL, ARNs, the deployment tool's
 // cluster URL.

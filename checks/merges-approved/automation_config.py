@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-DEFAULT = Path(__file__).resolve().parent.parent.parent / "checks/merges-approved/automation.yaml"
+DEFAULT = Path(__file__).with_name("automation.yaml")
 
 
 class ConfigError(ValueError):

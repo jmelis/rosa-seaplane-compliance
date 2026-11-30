@@ -6,7 +6,7 @@
 # This file is that record. It was written from each check's metadata and code BEFORE
 # any of them was run, and a check is never added or dropped because it passed or
 # failed. The collector reads `checks` from here, and the Rego holds the same list
-# (tests/python/test_prowler_checks.py fails if they drift apart).
+# (test_prowler_checks.py fails if they drift apart).
 #
 # Prowler is pinned: the collector refuses to run any other version, because a new
 # release can change what a check measures. Upgrade on purpose: read the changed

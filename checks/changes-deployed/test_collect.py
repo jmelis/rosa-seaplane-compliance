@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AR = "changes-deployed"
+CHECK = "changes-deployed"
 PIPELINES = ("regional-pipeline", "mc01-pipeline")
 HEAD = "a" * 40  # fake commit ids, built at run time like every fake identifier
 
@@ -100,27 +100,27 @@ class DeploymentCollector(unittest.TestCase):
     def run_collector(self, token="x", **extra):
         extra = {"RSC_DATE": DAY_DATE, **extra}
         env = dict(os.environ, PATH=f"{self.tmp.name}/bin:{os.environ['PATH']}", FAKE_AWS_DIR=str(self.fake),
-                   FAKE_GH_DIR=str(self.fake),  RSC_ENV="integration", 
+                   FAKE_GH_DIR=str(self.fake),  RSC_ENV="integration",
                    RSC_LOOKUP_INTERVAL="0", RSC_PIPELINE_INTERVAL="0", RSC_LOOKUP_BACKOFF="0", **extra)
         env.pop("GITHUB_TOKEN", None)
         if token:
             env["GITHUB_TOKEN"] = token
         target = "regional-pipeline"
-        out = Path(self.tmp.name) / "out" / AR / f"{target}.json"
+        out = Path(self.tmp.name) / "out" / CHECK / f"{target}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        env.update(RSC_ROOT=str(ROOT), RSC_OUT=str(out), RSC_CHECK=AR, RSC_TARGET=target,
+        env.update(RSC_ROOT=str(ROOT), RSC_OUT=str(out), RSC_CHECK=CHECK, RSC_TARGET=target,
                    RSC_ACCOUNT="central", AWS_PROFILE="rsc-central-ro")
-        return subprocess.run([ROOT / "checks" / AR / "collect", target], env=env, capture_output=True, text=True)
+        return subprocess.run([ROOT / "checks" / CHECK / "collect", target], env=env, capture_output=True, text=True)
 
 
     def evidence(self, name):
-        return json.loads((self.out / AR / f"{name}.json").read_text())
+        return json.loads((self.out / CHECK / f"{name}.json").read_text())
 
     def test_one_evidence_file_per_pipeline_of_the_environment(self):
         res = self.run_collector()
         self.assertEqual(res.returncode, 0, res.stderr)
         ev = self.evidence("regional-pipeline")
-        self.assertEqual((ev["check"], ev["target"], ev["target_type"]), (AR, "regional-pipeline", "deployment-pipeline"))
+        self.assertEqual((ev["check"], ev["target"], ev["target_type"]), (CHECK, "regional-pipeline", "deployment-pipeline"))
         self.assertTrue(ev["collection"]["complete"])
         self.assertEqual(ev["collection"]["allowed_lag_minutes"], 120)    # from environments/integration.yaml
         self.assertEqual(ev["repository"], "openshift-online/rosa-seaplane")
@@ -194,7 +194,7 @@ class DeploymentCollector(unittest.TestCase):
 
     def test_nothing_sensitive_reaches_the_evidence_files(self):
         self.run_collector()
-        text = (self.out / AR / "regional-pipeline.json").read_text()
+        text = (self.out / CHECK / "regional-pipeline.json").read_text()
         for needle in ("secret", "x@example.com", "arn:aws"):
             self.assertNotIn(needle, text)
 

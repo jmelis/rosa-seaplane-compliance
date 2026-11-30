@@ -64,6 +64,6 @@ deny contains msg if {
 	))
 }
 
-at_least(true) := "at least " 
+at_least(true) := "at least "
 
 at_least(false) := ""

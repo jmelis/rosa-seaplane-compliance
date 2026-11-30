@@ -7,9 +7,8 @@ export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
 regions="$(python3 "${RSC_ROOT}/tool/environment.py" --regions "${RSC_ENV}")"
 
 collect_target() {
-  local cluster="$1" out="$2" health account profile
+  local cluster="$1" out="$2" health profile
   health="$(python3 "${RSC_ROOT}/tool/environment.py" --health "${RSC_ENV:-integration}")" || return 1
-  account="$(jq -r .account <<<"${health}")"
   profile="${AWS_PROFILE}"
   python3 "${CHECK_DIR}/argocd_health.py" --check "${RSC_CHECK}" --target "${cluster}" --profile "${profile}" \
     --region "${regions%%,*}" \

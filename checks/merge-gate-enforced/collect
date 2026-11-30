@@ -26,7 +26,7 @@ collect_repo() {
 
   gate="$(rsc_tide_gate "${repo}" "${branch}")" || return 1
 
-  jq --arg ar "${RSC_CHECK}" --arg repo "${repo}" --arg branch "${branch}" --argjson protected "${protected}" \
+  jq --arg check_id "${RSC_CHECK}" --arg repo "${repo}" --arg branch "${branch}" --argjson protected "${protected}" \
     --arg generated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson tide "${gate}" '
     . as $p
     | ($p.required_pull_request_reviews.required_approving_review_count // 0) as $reviews
@@ -41,7 +41,7 @@ collect_repo() {
        else
          {mechanism: "none", requires_approval: false, enforced_on_github: false}
        end) as $gate
-    | {check: $ar, target: $repo, collected_at: $generated_at, repository: $repo,
+    | {check: $check_id, target: $repo, collected_at: $generated_at, repository: $repo,
        branch: $branch, protected: $protected, protection: $p, approval_gate: $gate}
   ' <<<"${raw}" >"${out}" || return 1
 }

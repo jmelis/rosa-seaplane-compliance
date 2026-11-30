@@ -1,5 +1,8 @@
 // Shape of the evidence long-term-key-use is evaluated against: whether any
 // principal authenticated with a long-term credential on one UTC day, in one target
+// (an AWS account today), as collected by collect and
+// iam_key_usage.py. Matches fixtures/.
+//
 //
 // Never recorded: source IPs, user agents, request parameters, or a full key id (only
 // its last four characters).

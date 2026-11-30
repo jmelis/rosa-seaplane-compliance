@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect deployment evidence for one deployment pipeline.
 
-    deployment_pipeline.py --check <AR id> --target <pipeline name> --profile <read-only profile>
+    deployment_pipeline.py --check <check id> --target <pipeline name> --profile <read-only profile>
                            --region us-east-1 --repository owner/name [--branch main]
                            --date YYYY-MM-DD [--lag-minutes 120]
 
@@ -22,13 +22,12 @@ newer run can overtake an older waiting one). The later commit is checked with G
 compare API, for at most MAX_CANDIDATES executions per change.
 
 Read-only: list and get calls only, through the read-only profile; GitHub reads only.
-Evidence is normalized (schemas/deployment-pipeline.cue). Never recorded: commit
+Evidence is normalized (schema.cue). Never recorded: commit
 messages, author names or e-mail addresses, account IDs or ARNs.
 
 The executions read are those from the start of the day up to now (a change merged late on
 the day is deployed after it), and lag, recovery and the state of the head are judged as of
-the collection time. The head and the latest run are the present, not the day: a backfill
-does not judge them (config/history/ar-basis.yaml, state_rules). A day with no merge is a
+the collection time. The head and latest run describe the state at collection time. A day with no merge is a
 complete, empty collection and passes.
 
 Anything that stops the collection from covering the day (history that does not
@@ -38,7 +37,7 @@ read the pipeline's executions or the repository at all is an error and writes n
 evidence.
 
 Limits it cannot get around are recorded in collection.limitations (see LIMITATIONS and
-evidence/known-gaps.yaml).
+check.yaml).
 """
 import argparse
 import json
@@ -342,7 +341,7 @@ def mark_recovered(executions: list, contains) -> None:
             e["recovered"] = None
 
 
-def build_evidence(ar: str, target: str, repo: str, branch: str, lag_minutes: int, day: dict,
+def build_evidence(check_id: str, target: str, repo: str, branch: str, lag_minutes: int, day: dict,
                    now: datetime, regions: list, executions: list, head: dict, changes: list,
                    problems: list, containment) -> dict:
     problems = list(problems)
@@ -368,7 +367,7 @@ def build_evidence(ar: str, target: str, repo: str, branch: str, lag_minutes: in
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     kept = executions[:MAX_EXECUTIONS_KEPT]
     return {
-        "check": ar,
+        "check": check_id,
         "collected_at": stamp,
         "target": target,
         "target_type": TARGET_TYPE,
@@ -413,7 +412,7 @@ def normalize_execution(summary: dict) -> dict:
     }
 
 
-def collect(aws: Aws, gh: Gh, ar: str, target: str, repo: str, branch: str, lag_minutes: int,
+def collect(aws: Aws, gh: Gh, check_id: str, target: str, repo: str, branch: str, lag_minutes: int,
             day: dict, regions: list, now: datetime = None) -> dict:
     now = now or datetime.now(timezone.utc)
     window_start, window_end = parse_time(day["start"]), parse_time(day["end"])
@@ -439,7 +438,7 @@ def collect(aws: Aws, gh: Gh, ar: str, target: str, repo: str, branch: str, lag_
         changes, pr_problems = read_merged_changes(gh, repo, branch, window_start, window_end)
     except GhError as e:
         raise CollectionError(f"cannot read {repo}: {e}")
-    return build_evidence(ar, target, repo, branch, lag_minutes, day, now, [region], executions,
+    return build_evidence(check_id, target, repo, branch, lag_minutes, day, now, [region], executions,
                           head, changes, problems + pr_problems, Containment(gh, repo))
 
 

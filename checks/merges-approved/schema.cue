@@ -1,5 +1,7 @@
 // Shape of the evidence merges-approved is evaluated against: recent
 // merges to a GitHub repository's default branch, as fetched by
+// the collector. Matches fixtures/{pass,fail}.json.
+//
 //
 // The evidence covers ONE UTC day: the pull requests merged in the half-open
 // window [start, end). An empty list for a complete collection is a pass.

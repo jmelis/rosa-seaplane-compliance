@@ -1,7 +1,7 @@
 """The real collector script, end to end, with a fake aws CLI and canned metrics responses.
 
 No network: a sitecustomize.py placed on PYTHONPATH replaces urllib.request.urlopen, so the
-real SigV4 signing, queries, judgement and manifest all run.
+real SigV4 signing, queries, judgement and evaluation all run.
 """
 import json
 import os
@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AR = "apps-healthy"
+CHECK = "apps-healthy"
 CLUSTERS = ("regional", "mc01")
 
 FAKE_AWS = r'''#!/usr/bin/env python3
@@ -110,17 +110,17 @@ class HealthCollector(unittest.TestCase):
         (self.t / "metrics.json").write_text(json.dumps(clusters))
         e = dict(os.environ, PATH=f"{self.t / 'bin'}:{os.environ['PATH']}", FAKE_DIR=str(self.t),
                  FAKE_METRICS=str(self.t / "metrics.json"), PYTHONPATH=str(self.t / "site"),
-                  RSC_ENV="integration", RSC_EVIDENCE_DIR=str(self.out))
+                  RSC_ENV="integration")
         e.update(env or {})
         target = "regional"
-        out = Path(self.tmp.name) / "out" / AR / f"{target}.json"
+        out = Path(self.tmp.name) / "out" / CHECK / f"{target}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        e.update(RSC_ROOT=str(ROOT), RSC_OUT=str(out), RSC_CHECK=AR, RSC_TARGET=target,
+        e.update(RSC_ROOT=str(ROOT), RSC_OUT=str(out), RSC_CHECK=CHECK, RSC_TARGET=target,
                    RSC_ACCOUNT="regional", AWS_PROFILE="rsc-regional-ro")
-        return subprocess.run([ROOT / "checks" / AR / "collect", target], env=e, capture_output=True, text=True)
+        return subprocess.run([ROOT / "checks" / CHECK / "collect", target], env=e, capture_output=True, text=True)
 
     def evidence(self, cluster):
-        return json.loads((self.out / AR / f"{cluster}.json").read_text())
+        return json.loads((self.out / CHECK / f"{cluster}.json").read_text())
 
 
     def test_a_healthy_environment_passes_through_to_complete_evidence(self):
@@ -128,7 +128,7 @@ class HealthCollector(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         for c in ["regional"]:
             e = self.evidence(c)
-            self.assertEqual((e["check"], e["target"]), (AR, c))
+            self.assertEqual((e["check"], e["target"]), (CHECK, c))
             self.assertTrue(e["collection"]["complete"])
             self.assertEqual(e["collection"]["window_minutes"], 30)
 
@@ -180,9 +180,9 @@ class HealthCollector(unittest.TestCase):
         self.assertTrue(lines)
         self.assertTrue(all(l.startswith("GET /prod/api/v1/query") and "AWS4-HMAC-SHA256" in l for l in lines), lines)
 
-    def test_evidence_and_manifest_never_contain_ids_urls_or_the_gateway_id(self):
+    def test_evidence_never_contain_ids_urls_or_the_gateway_id(self):
         self.run_collector({c: good_cluster(self.now) for c in CLUSTERS})
-        text = "".join(p.read_text() for p in (self.out / AR).glob("*.json"))
+        text = "".join(p.read_text() for p in (self.out / CHECK).glob("*.json"))
         self.assertNotIn("gw1111test", text)
         self.assertNotIn("example.invalid", text)
         self.assertIsNone(re.search(r"https?://|arn:aws|(?<![0-9])[0-9]{12}(?![0-9])", text))

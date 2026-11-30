@@ -13,10 +13,10 @@ sys.path.insert(0, str(ROOT / "lib"))
 
 import prowler_findings as pf  # noqa: E402
 
-AR = "change-logging"
+CHECK = "change-logging"
 REGO = ROOT / "checks/change-logging/policy.rego"
 DOC = yaml.safe_load((ROOT / "checks/change-logging/prowler.yaml").read_text())
-ENTRY = DOC["checks-by-id"][AR]
+ENTRY = DOC["checks-by-id"][CHECK]
 
 
 def rego_set(name: str) -> set:
@@ -51,5 +51,4 @@ class Record(unittest.TestCase):
         version = DOC["prowler-version"]
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
         self.assertIn(f"prowler=={version}", (ROOT / "README.md").read_text())
-        self.assertEqual(pf.load_checks(AR)[0], version)
-
+        self.assertEqual(pf.load_checks(CHECK)[0], version)

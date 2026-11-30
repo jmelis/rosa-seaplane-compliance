@@ -15,7 +15,7 @@ requirements:
     out of sync or never settles for a sustained period (30 minutes by default). A state that is transient
     while a rollout settles is tolerated. It depends on the platform's metrics being recent and complete,
     and treats anything else as "could not tell", never as healthy.
-description: 'This check checks the health of what was deployed. The deployment tool''s application state
+description: 'Read the health and sync state of deployed applications. The deployment tool''s application state
   (`sync` and `health` per application) is scraped into Prometheus and forwarded to a metrics store behind
   an API gateway in the regional account; its resource policy lets principals of that account run read
   queries, and the read-only role is one, so **no cluster access is used or needed**. For each cluster

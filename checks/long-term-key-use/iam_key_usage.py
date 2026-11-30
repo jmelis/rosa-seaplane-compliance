@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect long-term-credential usage evidence for one AWS account.
 
-    iam_key_usage.py --check <AR id> --target <logical account> --profile <read-only profile>
+    iam_key_usage.py --check <check id> --target <logical account> --profile <read-only profile>
                      --date YYYY-MM-DD [--regions us-east-1,...]
 
 EVENT collector for ONE UTC day, the half-open [D 00:00:00Z, D+1 00:00:00Z) (lib/day_window.py).
@@ -28,7 +28,7 @@ long-term key:
   4. if the root user has any access key, look up events by user name `root`.
 
 Read-only: list, get and lookup calls only, through the read-only profile. Evidence is
-normalized (schemas/principal-key-usage.cue) and holds only a bounded sample of
+normalized (schema.cue) and holds only a bounded sample of
 trimmed events per key: never source IPs, user agents, request parameters or full key
 ids (only the last four characters).
 
@@ -177,7 +177,7 @@ def root_has_keys(aws: Aws) -> bool:
         raise CollectionError(f"could not read the account summary: {e}") from None
 
 
-def collect(aws: Aws, ar: str, target: str, day: dict, regions: list, now: datetime = None) -> dict:
+def collect(aws: Aws, check_id: str, target: str, day: dict, regions: list, now: datetime = None) -> dict:
     now = now or datetime.now(timezone.utc)
     start = datetime.fromisoformat(day["start"].replace("Z", "+00:00"))
     end = datetime.fromisoformat(day["end"].replace("Z", "+00:00"))
@@ -234,7 +234,7 @@ def collect(aws: Aws, ar: str, target: str, day: dict, regions: list, now: datet
 
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
-        "check": ar,
+        "check": check_id,
         "collected_at": stamp,
         "target": target,
         "target_type": "aws-account",

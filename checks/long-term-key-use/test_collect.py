@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AR = "long-term-key-use"
+CHECK = "long-term-key-use"
 ACCOUNTS = ("central", "regional", "management-mc01")
 KEY = "AKIA" + "Q" * 12 + "QQQ9"  # built at run time like every fake identifier
 # The day collected: three days ago (a backfill, so no settle delay applies), found at run time so the
@@ -75,18 +75,18 @@ class KeyUsageCollector(unittest.TestCase):
     def run_collector(self, **extra):
         extra = {"RSC_DATE": DAY_DATE, **extra}
         env = dict(os.environ, PATH=f"{self.tmp.name}/bin:{os.environ['PATH']}", FAKE_AWS_DIR=str(self.fake),
-                    RSC_ENV="integration", 
+                    RSC_ENV="integration",
                    RSC_LOOKUP_INTERVAL="0", RSC_LOOKUP_BACKOFF="0", **extra)
         target = "regional"
-        out = Path(self.tmp.name) / "out" / AR / f"{target}.json"
+        out = Path(self.tmp.name) / "out" / CHECK / f"{target}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        env.update(RSC_ROOT=str(ROOT), RSC_OUT=str(out), RSC_CHECK=AR, RSC_TARGET=target,
+        env.update(RSC_ROOT=str(ROOT), RSC_OUT=str(out), RSC_CHECK=CHECK, RSC_TARGET=target,
                    RSC_ACCOUNT="regional", AWS_PROFILE="rsc-regional-ro")
-        return subprocess.run([ROOT / "checks" / AR / "collect", target], env=env, capture_output=True, text=True)
+        return subprocess.run([ROOT / "checks" / CHECK / "collect", target], env=env, capture_output=True, text=True)
 
 
     def evidence(self, name):
-        return json.loads((self.out / AR / f"{name}.json").read_text())
+        return json.loads((self.out / CHECK / f"{name}.json").read_text())
 
     def all_quiet(self):
         for a in ACCOUNTS:
@@ -97,7 +97,7 @@ class KeyUsageCollector(unittest.TestCase):
         res = self.run_collector()
         self.assertEqual(res.returncode, 0, res.stderr)
         ev = self.evidence("regional")
-        self.assertEqual((ev["check"], ev["target"], ev["target_type"]), (AR, "regional", "aws-account"))
+        self.assertEqual((ev["check"], ev["target"], ev["target_type"]), (CHECK, "regional", "aws-account"))
         self.assertTrue(ev["collection"]["complete"])
 
     def test_a_used_key_produces_findings_in_the_evidence(self):
@@ -172,11 +172,9 @@ class KeyUsageCollector(unittest.TestCase):
         self.all_quiet()
         self.account("regional", BUSY)
         self.run_collector()
-        text = (self.out / AR / "regional.json").read_text()
+        text = (self.out / CHECK / "regional.json").read_text()
         for secret in ("203.0.113.9", "agent/1.0", KEY):
             self.assertNotIn(secret, text)
-
-
 
 
 if __name__ == "__main__":

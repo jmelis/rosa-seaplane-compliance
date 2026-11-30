@@ -189,7 +189,7 @@ collect_repo() {
     raw="$(rsc_fill_contexts "${owner}" "${name}" "${raw}")" || return 1
   fi
 
-  jq --arg ar "${RSC_CHECK}" --arg repo "${repo}" --arg base_ref "${base_ref}" \
+  jq --arg check_id "${RSC_CHECK}" --arg repo "${repo}" --arg base_ref "${base_ref}" \
     --arg day "${DAY_DATE}" --arg day_start "${DAY_START}" --arg day_end "${DAY_END}" \
     --argjson required "${required}" --argjson runs_readable "${runs_readable}" \
     --arg generated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -220,7 +220,7 @@ collect_repo() {
       | group_by([.login, .cmd]) | map(last | select(.cancel | not) | .login)
       | unique | map(select(. != $author));
     {
-      check: $ar, target: $repo,
+      check: $check_id, target: $repo,
       collected_at: $generated_at,
       repository: $repo,
       base_ref: $base_ref,

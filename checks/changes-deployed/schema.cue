@@ -1,8 +1,11 @@
 // Shape of the evidence changes-deployed is evaluated against: how the changes merged
 // to a repository's default branch reached an environment through its automated
+// deployment pipeline, for one pipeline, as collected by collect
+// and deployment_pipeline.py. Matches fixtures/.
 //
 // Statuses are normalized by the collector so the policy needs no knowledge of the
 // pipeline product: succeeded | failed | in-progress | stopped | superseded | unknown.
+//
 //
 // Never recorded: commit messages, author names or e-mail addresses, account IDs or ARNs.
 check: string

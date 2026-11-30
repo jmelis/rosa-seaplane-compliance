@@ -11,7 +11,7 @@ same canonical form is what is sent.
 
 `credentials` is {"AccessKeyId", "SecretAccessKey", optional "SessionToken"}. Nothing here
 reads the environment, the clock (pass `now` in tests) or the network. Verified against
-the AWS Signature Version 4 test suite vectors in tests/python/test_sigv4.py.
+the AWS Signature Version 4 test suite vectors in test_sigv4.py.
 """
 import hashlib
 import hmac

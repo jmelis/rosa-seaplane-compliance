@@ -1,7 +1,7 @@
 // Shape of the evidence merge-gate-enforced is evaluated against: a GitHub
+// repository's branch-protection config, as fetched by the collector.
+// Matches fixtures/{pass,fail}.json.
 //
-// JSON test-data loader decodes all numbers as float64, so CUE's strict `int`
-// kind rejects them even for whole-valued integers.
 check: string
 collected_at:           string
 target: string

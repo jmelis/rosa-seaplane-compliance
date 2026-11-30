@@ -1,7 +1,7 @@
 # Automation identities whose changes may merge on automation alone.
 #
 # A pull request counts as approved by automation (instead of by a non-author
-# person) only when ALL of these hold, checked by the collector and the AR02
+# person) only when ALL of these hold, checked by the collector and the merge review
 # policy:
 #   1. the author is listed under `change-authors` below;
 #   2. the repository's merge-bot (Tide) config has a dedicated query for that

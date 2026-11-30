@@ -14,7 +14,7 @@ import deployment_pipeline as d  # noqa: E402
 from aws_cli import Aws, AwsError  # noqa: E402
 
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
-AR = "changes-deployed"
+CHECK = "changes-deployed"
 REPO = "example-org/platform"
 
 
@@ -124,7 +124,7 @@ def span(days=30):
 
 
 def collect(fa, fg, days=30, lag=120, day=None):
-    return d.collect(fa.aws(), fg.gh(), AR, "example-pipeline", REPO, "main", lag, day or span(days), ["us-east-1"], NOW)
+    return d.collect(fa.aws(), fg.gh(), CHECK, "example-pipeline", REPO, "main", lag, day or span(days), ["us-east-1"], NOW)
 
 
 def healthy():
@@ -141,7 +141,7 @@ class Healthy(unittest.TestCase):
         self.assertEqual([c["deployed"] for c in ev["merged_commits"]], [True, True])
         self.assertEqual([c["deployed_by"] for c in ev["merged_commits"]], ["applied-itself"] * 2)
         self.assertTrue(ev["head"]["deployed"])
-        self.assertEqual(ev["check"], AR)
+        self.assertEqual(ev["check"], CHECK)
         self.assertEqual((ev["target"], ev["target_type"]), ("example-pipeline", "deployment-pipeline"))
 
     def test_executions_are_newest_first_and_the_latest_is_the_newest(self):
@@ -428,7 +428,7 @@ class ParallelComparisons(unittest.TestCase):
             for e in executions:
                 e["applied"], e["applied_sha"] = (True, sha(9)) if e["status"] == "succeeded" else (None, None)
             changes, _ = d.read_merged_changes(gh, REPO, "main", NOW - timedelta(days=30), NOW)
-            ev = d.build_evidence(AR, "p", REPO, "main", 120, span(30), NOW, ["us-east-1"], executions,
+            ev = d.build_evidence(CHECK, "p", REPO, "main", 120, span(30), NOW, ["us-east-1"], executions,
                                   d.read_head(gh, REPO, "main"), changes, [], containment)
             results.append(json.dumps(ev, sort_keys=True))
         self.assertEqual(results[0], results[1])
@@ -480,7 +480,7 @@ class OneDay(unittest.TestCase):
         self.assertEqual([x["commit"] for x in ev["executions"]], [sha(10)])      # the run before the day is not read in
 
     def test_the_cli_takes_a_date_and_refuses_a_malformed_one(self):
-        res = subprocess.run([sys.executable, str(ROOT / "checks/changes-deployed/deployment_pipeline.py"), "--check", AR, "--target", "p",
+        res = subprocess.run([sys.executable, str(ROOT / "checks/changes-deployed/deployment_pipeline.py"), "--check", CHECK, "--target", "p",
                               "--profile", "x", "--region", "us-east-1", "--repository", REPO, "--date", "2026-13-01"],
                              capture_output=True, text=True)
         self.assertNotEqual(res.returncode, 0)
