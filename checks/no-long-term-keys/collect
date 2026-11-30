@@ -1,22 +1,33 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env python3
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
 
-CHECK_DIR="${RSC_ROOT}/checks/${RSC_CHECK}"
-source "${RSC_ROOT}/lib/collect.sh"
-export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-collect_target() {
-  local account="$1" out="$2" profile state="" report i
-  profile="${AWS_PROFILE}"
-  # AWS builds the report asynchronously, and at most once every four hours.
-  for i in $(seq 1 "${RSC_CREDENTIAL_REPORT_TRIES:-20}"); do
-    state="$(aws --profile "${profile}" iam generate-credential-report --query State --output text)" || return 1
-    [[ "${state}" == "COMPLETE" ]] && break
-    sleep "${RSC_CREDENTIAL_REPORT_SLEEP:-3}"
-  done
-  [[ "${state}" == "COMPLETE" ]] || { echo "credential report not ready (state ${state})" >&2; return 1; }
-  report="$(aws --profile "${profile}" iam get-credential-report --output json)" || return 1
-  python3 "${CHECK_DIR}/iam_credential_report.py" --check "${RSC_CHECK}" --target "${account}" <<<"${report}" >"${out}" || return 1
-}
+from collectors.aws import iam
+from collectors.aws.client import Aws
+from collectors.runtime import run
+from lib.day_window import fmt
 
-collect_target "$1" "${RSC_OUT}"
+
+def collect(target):
+    aws = Aws(os.environ["AWS_PROFILE"])
+    raw = iam.credential_report(aws, tries=int(os.getenv("RSC_CREDENTIAL_REPORT_TRIES", "20")),
+                                wait=float(os.getenv("RSC_CREDENTIAL_REPORT_SLEEP", "3")))
+    principals = iam.credential_report_principals(raw)
+    collected_at = fmt(datetime.now(timezone.utc))
+    return {
+        "check": os.environ["RSC_CHECK"],
+        "target": target,
+        "target_type": "aws-account",
+        "collected_at": collected_at,
+        "collection": {"source": "iam-credential-report", "complete": True,
+                       "generated_at": str(raw.get("GeneratedTime") or collected_at)},
+        "principals": principals,
+    }
+
+
+if __name__ == "__main__":
+    run(collect)

@@ -1,3 +1,4 @@
+import os
 import json
 import subprocess
 import sys
@@ -7,8 +8,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(ROOT))
 
+from collectors.aws import cloudtrail
+from collectors.runtime import CollectionError
 import iam_key_usage as k  # noqa: E402
 
 # Fake key ids are built at run time, like every fake identifier in this repo.
@@ -118,15 +121,15 @@ class Discovery(unittest.TestCase):
         self.assertEqual(ev["keys"][-1]["events_found"], 1)
 
     def test_unresolved_root_lookup_is_incomplete(self):
-        pages = [[trail_event(user="root", key="", kind="Root")] for _ in range(k.ROOT_PAGE_CAP + 5)]
+        pages = [[trail_event(user="root", key="", kind="Root")] for _ in range(cloudtrail.ROOT_PAGE_CAP + 5)]
         ev = collect(FakeAws(root_keys=1, events={"root": pages}))
         self.assertFalse(ev["collection"]["complete"])
 
     def test_failing_to_list_the_inventory_is_an_error_not_evidence(self):
         for needle in ("list-users", "get-account-summary"):
-            with self.assertRaises(k.CollectionError):
+            with self.assertRaises(CollectionError):
                 collect(FakeAws(fail={needle}))
-        with self.assertRaises(k.CollectionError):
+        with self.assertRaises(CollectionError):
             collect(FakeAws(users=["svc"], keys={"svc": [(KEY_A, "Active")]}, fail={"list-access-keys"}))
 
 
@@ -141,7 +144,7 @@ class Lookups(unittest.TestCase):
 
     def test_sample_is_bounded(self):
         f = FakeAws(users=["svc"], keys={"svc": [(KEY_A, "Active")]}, events={KEY_A: [[trail_event()] * 50]})
-        self.assertEqual(len(collect(f)["events"]), k.SAMPLE_PER_KEY)
+        self.assertEqual(len(collect(f)["events"]), cloudtrail.SAMPLE_PER_KEY)
 
     def test_a_key_with_no_events_is_paged_until_the_window_is_exhausted(self):
         pages = [[], [], []]  # empty pages that still carry a token
@@ -319,16 +322,17 @@ class Normalization(unittest.TestCase):
     def test_session_names_are_never_used_as_principals(self):
         detail = {"userIdentity": {"type": "AssumedRole", "accessKeyId": "ASIA" + "C" * 16,
                                    "sessionContext": {"sessionIssuer": {"userName": "a-role"}}}}
-        e = k.normalize_event({"EventTime": "2026-11-23T10:00:00Z", "EventName": "X", "EventSource": "y",
+        e = cloudtrail.normalize_event({"EventTime": "2026-11-23T10:00:00Z", "EventName": "X", "EventSource": "y",
                                "Username": "a.person@example.com", "CloudTrailEvent": json.dumps(detail)}, "us-east-1")
         self.assertEqual(e["principal"], "a-role")
 
 
 class Cli(unittest.TestCase):
     def test_the_cli_refuses_a_malformed_date(self):
-        res = subprocess.run([sys.executable, str(ROOT / "checks/long-term-key-use/iam_key_usage.py"), "--check", "x", "--target", "t",
-                              "--profile", "p", "--date", "yesterday"], capture_output=True, text=True)
+        res = subprocess.run([ROOT / "checks/long-term-key-use/collect", "example"], capture_output=True, text=True,
+                             env={**os.environ, "GITHUB_TOKEN": "fake", "RSC_DATE": "yesterday"})
         self.assertNotEqual(res.returncode, 0)
+        self.assertIn("YYYY-MM-DD", res.stderr)
 
     def test_output_is_valid_json_for_the_schema_fields(self):
         ev = collect(FakeAws(users=["svc"], keys={"svc": [(KEY_A, "Active")]}))

@@ -1,18 +1,4 @@
-"""AWS Signature Version 4 for a GET, standard library only.
-
-Why this exists: `curl --aws-sigv4` signs a query string wrongly when it contains
-spaces or commas (PromQL always does) unless the caller percent-encodes it by hand, and
-a naive `-G --data-urlencode` fails with "the request signature we calculated does not
-match". Here the query is canonicalized once, exactly as the specification says, and the
-same canonical form is what is sent.
-
-    url, headers = sign_get(base_url, "/api/v1/query", {"query": 'up{a="b"}'}, credentials,
-                            region="us-east-1", service="execute-api")
-
-`credentials` is {"AccessKeyId", "SecretAccessKey", optional "SessionToken"}. Nothing here
-reads the environment, the clock (pass `now` in tests) or the network. Verified against
-the AWS Signature Version 4 test suite vectors in test_sigv4.py.
-"""
+"""Sign HTTP GET requests for AWS Signature Version 4."""
 import hashlib
 import hmac
 from datetime import datetime, timezone

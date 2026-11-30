@@ -1,0 +1,30 @@
+# Collectors
+
+Start with the check’s executable `collect`. The runner calls it once per target, validates its JSON against `schema.cue`, and passes the evidence to Conftest. Event checks select a UTC day. State checks observe the source at collection time.
+
+The [event window](../lib/day_window.py) includes the start of the selected UTC day and excludes the next midnight. It defaults to yesterday with a 120-minute settling period. Use `RSC_DATE` to select a completed day within the 90-day history window.
+
+## Source readers
+
+| Source | Code | Evidence returned |
+|---|---|---|
+| AWS IAM | [iam.py](../collectors/aws/iam.py) | Credential reports, users’ access keys, root key presence and last-use records |
+| AWS CloudTrail | [cloudtrail.py](../collectors/aws/cloudtrail.py) | Regional event samples for a key or the root user, with counts and search coverage |
+| AWS CodePipeline | [codepipeline.py](../collectors/aws/codepipeline.py) | Pipeline executions and applied revisions |
+| GitHub and Prow | [commits.py](../collectors/github/commits.py), [repository.sh](../collectors/github/repository.sh), [prow_tide_gate.py](../collectors/github/prow_tide_gate.py) | Merged commits, ancestry comparisons, PR reviews, required statuses, branch protection and Tide configuration |
+| Prometheus through AWS API Gateway | [prometheus.py](../collectors/prometheus.py), [gateway.py](../collectors/aws/gateway.py), [sigv4.py](../collectors/aws/sigv4.py) | Instant and range query results from the regional metrics gateway |
+| Prowler | [prowler.py](../collectors/prowler.py) | Findings from the pinned scanner and selected checks in [prowler.yaml](../checks/change-logging/prowler.yaml) |
+
+Each source reader can be called independently of a check. For a single-source example, [no-long-term-keys/collect](../checks/no-long-term-keys/collect) reads an IAM credential report, takes its normalized list of principals, and adds the target and collection timestamps.
+
+For a check that combines sources, [long-term-key-use/collect](../checks/long-term-key-use/collect) selects the account, regions, and event window. Its [evidence builder](../checks/long-term-key-use/iam_key_usage.py) joins IAM’s key inventory and last-use records to CloudTrail events. A failed regional lookup is recorded as incomplete coverage. The [Rego policy](../checks/long-term-key-use/policy.rego) evaluates the resulting evidence.
+
+## Where to make a change
+
+| Change | Location |
+|---|---|
+| Add an API read, handle pagination, or normalize a source response | The service module under `collectors/`. AWS readers share [client.py](../collectors/aws/client.py) for profile selection, throttling retries and error handling. |
+| Select the target, time window or sources for a check | `checks/<id>/collect`. A complex join or time-series calculation can live in a Python module beside it. |
+| Explain the purpose, covered requirements, limits and remediation | `check.yaml` fields `description`, `requirements`, `limits` and `rules`. Python evidence builders that publish limitations read the same `limits` list. |
+| Change the evidence fields or the conditions that produce a finding | `schema.cue` describes the evidence. `policy.rego` defines denials. For checks using derived fields, follow the entry point to their calculation. |
+| Exercise edge cases | Source parser and request-signing tests in `tests/`, fake-service tests beside each check for the executable collector, and Rego tests and fixtures for policy behavior. Run `make test`. |

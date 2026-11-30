@@ -1,24 +1,31 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
 
-CHECK_DIR="${RSC_ROOT}/checks/${RSC_CHECK}"
-source "${RSC_ROOT}/lib/collect.sh"
-: "${GITHUB_TOKEN:?set GITHUB_TOKEN for read access}"
-rsc_day_window || exit 1
-export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
-regions="$(python3 "${RSC_ROOT}/tool/environment.py" --regions "${RSC_ENV}")"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-collect_target() {
-  local pipeline="$1" out="$2" dep account profile
-  dep="$(python3 "${RSC_ROOT}/tool/environment.py" --deployment "${RSC_ENV:-integration}")" || return 1
-  account="$(jq -r --arg p "${pipeline}" '.pipelines[] | select(.name == $p) | .account' <<<"${dep}")"
-  [[ -n "${account}" ]] || { echo "pipeline ${pipeline} is not in the environment's deployment block" >&2; return 1; }
-  profile="${AWS_PROFILE}"
-  python3 "${CHECK_DIR}/deployment_pipeline.py" --check "${RSC_CHECK}" --target "${pipeline}" --profile "${profile}" \
-    --region "${regions%%,*}" \
-    --repository "$(jq -r .repository <<<"${dep}")" --branch "$(jq -r '.branch // ""' <<<"${dep}")" \
-    --lag-minutes "$(jq -r .allowed_lag_minutes <<<"${dep}")" \
-    --date "${DAY_DATE}" >"${out}" || return 1
-}
+from collectors.aws.client import Aws
+from collectors.github.commits import Gh, default_branch
+from collectors.runtime import CollectionError, run
+from lib.day_window import configured_window
+from tool import environment
+import deployment_pipeline
 
-collect_target "$1" "${RSC_OUT}"
+
+def collect(target):
+    if not os.getenv("GITHUB_TOKEN"):
+        raise CollectionError("set GITHUB_TOKEN for read access")
+    day = configured_window(os.getenv("RSC_DATE"))
+    config = environment.deployment()
+    if not any(p["name"] == target for p in config["pipelines"]):
+        raise CollectionError(f"pipeline {target} is not in the environment's deployment block")
+    gh = Gh()
+    branch = config.get("branch") or default_branch(gh, config["repository"])
+    aws = Aws(os.environ["AWS_PROFILE"], interval=float(os.getenv("RSC_PIPELINE_INTERVAL", "0.2")))
+    return deployment_pipeline.collect(aws, gh, os.environ["RSC_CHECK"], target, config["repository"],
+                                       branch, config["allowed_lag_minutes"], day, environment.load()["regions"])
+
+
+if __name__ == "__main__":
+    run(collect)

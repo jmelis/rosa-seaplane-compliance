@@ -8,8 +8,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-import sys
-sys.path.insert(0, str(ROOT / "lib"))
 GATE, MERGES = "merge-gate-enforced", "merges-approved"
 
 # A stand-in for `gh` keyed on the repository name: *ok* works, *unprot* is a

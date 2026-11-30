@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""Normalize Prow Tide merge requirements for one repository and branch.
-
-Tide is the merge bot behind OpenShift's Prow. Its `queries` say which labels a
-PR needs before Tide will merge it, e.g. `lgtm` and `approved`. Those labels are
-how the team requires review, so Tide's config is where the approval gate is
-*defined* (whether it is *enforced* on GitHub is a separate fact, collected from
-branch protection).
-
-    prow_tide_gate.py <owner/repo> <branch> [_prowconfig.yaml ...]
-
-prints one JSON object:
-    queries                     Tide queries that apply to this repo and branch
-    requires_approval           every query requires both `lgtm` and `approved`
-    queries_without_approval    authors ("*" = anyone) of queries that do not
-    holds_block_merge           every query blocks on do-not-merge/hold
-    author_queries              authors with a dedicated query that requires both
-                                approval labels, with any "[bot]" suffix removed
-
-No config files, or none with an applicable query, means no Tide gate.
-"""
+"""Read the Prow Tide queries applicable to a repository and branch."""
 import json
 import sys
 

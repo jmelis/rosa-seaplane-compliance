@@ -20,7 +20,7 @@ description: 'Read the health and sync state of deployed applications. The deplo
   an API gateway in the regional account; its resource policy lets principals of that account run read
   queries, and the read-only role is one, so **no cluster access is used or needed**. For each cluster
   listed under `deployment: health:` (names only, plus the lookback window in minutes, a freshness limit
-  and a step) the collector finds the gateway by name, makes signed `GET` queries (`checks/apps-healthy/sigv4.py`,
+  and a step) the collector finds the gateway by name, makes signed `GET` queries (`collectors/aws/sigv4.py`,
   tested against AWS''s published vectors) and judges every application over the lookback window (30 minutes
   by default): - **Unhealthy for the window:** it was never healthy and in sync at any step, and was bad
   (out of sync, degraded, missing, unknown) at one or more. A violation. - **Stuck progressing:** it was

@@ -1,27 +1,5 @@
-#!/usr/bin/env python3
-"""Run the Prowler checks for one assessment requirement in one account, and
-normalize the result into prowler-findings evidence.
-
-    prowler_findings.py --check <check id> --target <logical account name> \\
-        --profile <read-only profile> --regions us-east-1[,..] [--prowler PATH]
-
-Which checks run, and the one Prowler version allowed, come from
-checks/change-logging/prowler.yaml (with the reasons). Prints the evidence document
-described in schema.cue.
-
-Safeguards, so that nothing reads as a pass that should not:
-  * only a read-only profile (name ending "-ro") is accepted;
-  * the Prowler version must equal the pinned one, read from the installed package
-    (not from `prowler --version`, which calls out to GitHub);
-  * a failed Prowler run is an error (no evidence file), never an empty result;
-  * output that is missing or unreadable gives complete=false;
-  * the raw output (account IDs, ARNs, compliance text) is never kept: only the
-    fields in the schema, with 12-digit numbers masked, and the temporary output
-    directory is removed.
-"""
-import argparse
+"""Run pinned Prowler checks and read their OCSF findings."""
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -32,7 +10,6 @@ from pathlib import Path
 
 import yaml
 
-CHECKS_FILE = Path(__file__).with_name("prowler.yaml")
 ID_RE = re.compile(r"[0-9]{12}")
 DETAIL_MAX = 300
 
@@ -45,7 +22,7 @@ def mask(text) -> str:
     return ID_RE.sub("<account>", str(text if text is not None else ""))
 
 
-def load_checks(check_id: str, path: Path = CHECKS_FILE) -> tuple:
+def load_checks(check_id: str, path: Path) -> tuple:
     """(pinned version, [check ids]) for an assessment requirement."""
     doc = yaml.safe_load(Path(path).read_text()) or {}
     version = str(doc.get("prowler-version") or "")
@@ -124,51 +101,23 @@ def run_prowler(binary: str, profile: str, regions: list, checks: list, timeout:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def collect(check_id: str, target: str, profile: str, regions: list, binary: str, timeout: int,
-            checks_file: Path = CHECKS_FILE, now: datetime = None) -> dict:
+def scan(profile: str, regions: list, binary: str, timeout: int, pinned_version: str, checks: list) -> dict:
     if not profile.endswith("-ro"):
         raise ProwlerError(f"refusing profile {profile!r}: only a read-only (-ro) profile may be used")
-    pinned, checks = load_checks(check_id, checks_file)
     version = installed_version(binary)
-    if version != pinned:
-        raise ProwlerError(f"Prowler {version} is installed but {pinned} is pinned in checks/change-logging/prowler.yaml; "
+    if version != pinned_version:
+        raise ProwlerError(f"Prowler {version} is installed but {pinned_version} is pinned; "
                            f"install the pinned version (see README)")
-    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     ocsf = run_prowler(binary, profile, regions, checks, timeout)
     return {
-        "check": check_id,
-        "collected_at": now,
-        "target": target,
-        "target_type": "aws_accounts",
         "collection": {
             "complete": ocsf is not None and len(ocsf) > 0,
             "source": "prowler",
             "prowler_version": version,
             "required_checks": checks,
             "regions": regions,
-            "generated_at": now,
+            "generated_at": started,
         },
         "findings": normalize(ocsf or [], checks),
     }
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--check", required=True)
-    ap.add_argument("--target", required=True)
-    ap.add_argument("--profile", required=True)
-    ap.add_argument("--regions", required=True, help="comma separated")
-    ap.add_argument("--prowler", default=os.environ.get("RSC_PROWLER") or "prowler")
-    ap.add_argument("--timeout", type=int, default=int(os.environ.get("RSC_PROWLER_TIMEOUT", "900")))
-    args = ap.parse_args()
-    regions = [r for r in args.regions.split(",") if r]
-    if not regions:
-        sys.exit("ERROR: no regions to check")
-    try:
-        print(json.dumps(collect(args.check, args.target, args.profile, regions, args.prowler, args.timeout), indent=2))
-    except ProwlerError as e:
-        sys.exit(f"ERROR: {e}")
-
-
-if __name__ == "__main__":
-    main()

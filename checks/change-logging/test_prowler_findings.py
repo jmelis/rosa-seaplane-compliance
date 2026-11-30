@@ -9,15 +9,13 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(ROOT))
 
-import prowler_findings as pf  # noqa: E402
+from collectors import prowler as pf  # noqa: E402
 
 CHECK = "change-logging"
 FAKE_ID = "1" * 12  # built at run time: no 12-digit number is ever committed
-PINNED = pf.load_checks(CHECK)[0]
-CHECKS = pf.load_checks(CHECK)[1]
+PINNED, CHECKS = pf.load_checks(CHECK, Path(__file__).with_name("prowler.yaml"))
 
 
 def ocsf(check, status, name="example-trail", rtype="AwsCloudTrailTrail", region="us-east-1", detail="ok"):
@@ -89,17 +87,16 @@ class Base(unittest.TestCase):
 
     def collect(self, **kw):
         with mock.patch.dict(os.environ, {"PYTHONPATH": self.site}):
-            return pf.collect(CHECK, kw.get("target", "regional"), kw.get("profile", "rsc-regional-ro"),
-                              kw.get("regions", ["us-east-1"]), str(self.prowler), 60)
+            return pf.scan(kw.get("profile", "rsc-regional-ro"), kw.get("regions", ["us-east-1"]),
+                           str(self.prowler), 60, PINNED, CHECKS)
 
     def args_used(self):
         return json.loads((self.dir / "args.json").read_text())
 
 
 class Collect(Base):
-    def test_evidence_is_normalized_and_declares_its_check(self):
+    def test_scan_returns_normalized_findings_and_coverage(self):
         ev = self.collect()
-        self.assertEqual((ev["check"], ev["target"], ev["target_type"]), (CHECK, "regional", "aws_accounts"))
         self.assertEqual(ev["collection"]["complete"], True)
         self.assertEqual(ev["collection"]["prowler_version"], PINNED)
         self.assertEqual(ev["collection"]["required_checks"], CHECKS)
@@ -199,16 +196,15 @@ class Safeguards(Base):
                     mock.Mock(returncode=0, stdout=PINNED + "\n", stderr=""),
                     pf.subprocess.TimeoutExpired("prowler", 1)]):
                 with self.assertRaises(pf.ProwlerError) as cm:
-                    pf.collect(CHECK, "regional", "rsc-regional-ro", ["us-east-1"], "prowler", 1)
+                    pf.scan("rsc-regional-ro", ["us-east-1"], "prowler", 1, PINNED, CHECKS)
         self.assertIn("did not finish", str(cm.exception))
 
     def test_unknown_ar_or_missing_config_is_an_error(self):
         with self.assertRaises(pf.ProwlerError):
-            pf.load_checks("unknown-check")
+            pf.load_checks("unknown-check", Path(__file__).with_name("prowler.yaml"))
 
 
-# The shell collector end to end, with Prowler and the SAML re-exec stubbed.
-class ShellCollector(Base):
+class CollectorEntrypoint(Base):
     def run_collector(self, **extra):
         env = dict(os.environ,  RSC_ENV="integration",
                    RSC_PROWLER=str(self.prowler), PYTHONPATH=self.site, **extra)
@@ -224,12 +220,13 @@ class ShellCollector(Base):
         res = self.run_collector()
         self.assertEqual(res.returncode, 0, res.stderr)
         ev = json.loads((Path(self.tmp.name) / "out" / CHECK / "regional.json").read_text())
-        self.assertEqual((ev["check"], ev["target"]), (CHECK, "regional"))
+        self.assertEqual((ev["check"], ev["target"], ev["target_type"]), (CHECK, "regional", "aws_accounts"))
+        self.assertEqual(ev["collected_at"], ev["collection"]["generated_at"])
 
     def test_a_failing_run_is_a_collector_error_with_no_evidence_to_mistake_for_a_pass(self):
         res = self.run_collector(FAKE_PROWLER_FAIL="1")
         self.assertNotEqual(res.returncode, 0)  # no account could be collected
-        self.assertFalse((Path(self.tmp.name) / "out" / CHECK / "regional.json").read_text())
+        self.assertFalse((Path(self.tmp.name) / "out" / CHECK / "regional.json").exists())
 
     def test_a_version_mismatch_is_a_collector_error(self):
         self.set_version("1.0.0")

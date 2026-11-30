@@ -1,20 +1,21 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
 
-CHECK_DIR="${RSC_ROOT}/checks/${RSC_CHECK}"
-source "${RSC_ROOT}/lib/collect.sh"
-export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
-regions="$(python3 "${RSC_ROOT}/tool/environment.py" --regions "${RSC_ENV}")"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-collect_target() {
-  local cluster="$1" out="$2" health profile
-  health="$(python3 "${RSC_ROOT}/tool/environment.py" --health "${RSC_ENV:-integration}")" || return 1
-  profile="${AWS_PROFILE}"
-  python3 "${CHECK_DIR}/argocd_health.py" --check "${RSC_CHECK}" --target "${cluster}" --profile "${profile}" \
-    --region "${regions%%,*}" \
-    --lookback-minutes "$(jq -r .lookback_minutes <<<"${health}")" \
-    --freshness-seconds "$(jq -r .freshness_seconds <<<"${health}")" \
-    --step-seconds "$(jq -r .step_seconds <<<"${health}")" >"${out}" || return 1
-}
+from tool import environment
+import argocd_health
+from collectors.runtime import run
 
-collect_target "$1" "${RSC_OUT}"
+
+def collect(target):
+    health = environment.health()
+    return argocd_health.read_cluster(os.environ["RSC_CHECK"], target, os.environ["AWS_PROFILE"],
+                                      environment.load()["regions"][0], health["lookback_minutes"],
+                                      health["freshness_seconds"], health["step_seconds"])
+
+
+if __name__ == "__main__":
+    run(collect)

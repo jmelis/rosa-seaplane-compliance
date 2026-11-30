@@ -8,8 +8,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-import sys
-sys.path.insert(0, str(ROOT / "lib"))
 GATE, MERGES = "merge-gate-enforced", "merges-approved"
 
 # A stand-in for `gh` keyed on the repository name: *ok* works, *unprot* is a
@@ -334,7 +332,7 @@ class Retry(unittest.TestCase):
     """rsc_retry must report the command's real failure, and retry only 5xx."""
 
     def run_retry(self, script):
-        out = subprocess.run(["bash", "-c", f'source "{ROOT}/lib/collect.sh"; sleep() {{ :; }}; {script}'],
+        out = subprocess.run(["bash", "-c", f'source "{ROOT}/collectors/github/repository.sh"; sleep() {{ :; }}; {script}'],
                              capture_output=True, text=True)
         return out
 
