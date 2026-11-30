@@ -1,0 +1,225 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6f3;
+  --surface: #fff;
+  --ink: #1c302e;
+  --dim: #465e5b;
+  --line: #c8d2cf;
+  --brand: #065b50;
+  --pass: #267660;
+  --fail: #b73e42;
+  --unknown: #ae7829;
+  --not_run: #c5ccca;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15201f;
+    --surface: #1c2927;
+    --ink: #ebf3f0;
+    --dim: #b4c6c3;
+    --line: #41534f;
+    --brand: #83d9bc;
+    --pass: #54b594;
+    --fail: #ec7773;
+    --unknown: #d8ab59;
+    --not_run: #495854;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px/1.5 Inter,
+    system-ui,
+    sans-serif;
+}
+header,
+nav,
+main {
+  padding: 1.4rem max(5vw, 1rem);
+}
+header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+header div {
+  color: var(--brand);
+  font-weight: 650;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+}
+h1 {
+  font-size: clamp(1.8rem, 4vw, 3rem);
+  margin: 0.5rem 0;
+}
+nav,
+.filters,
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+nav {
+  padding-block: 0.6rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+a {
+  color: var(--brand);
+}
+nav a {
+  padding: 0.4rem 0.7rem;
+  text-decoration: none;
+}
+nav a[aria-current] {
+  font-weight: 700;
+  border-bottom: 3px solid var(--brand);
+}
+main {
+  margin: 0 auto;
+  max-width: 1700px;
+}
+p {
+  max-width: 90ch;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 0.35rem 0.65rem;
+  border-radius: 4px;
+}
+button,
+select,
+summary {
+  cursor: pointer;
+}
+.stats {
+  margin-block: 1rem;
+}
+.card,
+details {
+  background: var(--surface);
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.card {
+  min-width: 15rem;
+  flex: 1;
+}
+.card h3 {
+  margin-top: 0;
+}
+details {
+  margin: 0.5rem 0;
+}
+summary {
+  font-weight: 650;
+}
+.scroll {
+  overflow: auto;
+  margin: 1rem 0;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  background: var(--surface);
+  font-size: 0.92rem;
+}
+th,
+td {
+  padding: 0.6rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+th {
+  white-space: nowrap;
+  color: var(--dim);
+}
+th button {
+  border: 0;
+  color: inherit;
+  padding: 0;
+  font-weight: bold;
+}
+.chip {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 0.4rem;
+  margin: 1px;
+  white-space: nowrap;
+}
+.strip {
+  display: flex;
+  gap: 2px;
+  min-width: 155px;
+  width: max-content;
+}
+.cell {
+  display: inline-block;
+  width: 6px;
+  height: 17px;
+  border-radius: 1px;
+  background: var(--not_run);
+}
+.calendar {
+  display: grid;
+  grid-template-rows: repeat(7, 12px);
+  grid-auto-flow: column;
+  gap: 3px;
+  overflow: auto;
+  width: max-content;
+  max-width: 100%;
+}
+.calendar .cell {
+  width: 12px;
+  height: 12px;
+}
+.pass {
+  background: var(--pass);
+}
+.fail {
+  background: var(--fail);
+}
+.unknown,
+.incomplete,
+.error {
+  background: var(--unknown);
+}
+.legend {
+  color: var(--dim);
+  font-size: 0.9rem;
+}
+.legend .cell {
+  margin: 0 0.3rem 0 0.9rem;
+  vertical-align: middle;
+}
+pre {
+  background: var(--surface);
+  padding: 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.notice {
+  padding: 0.7rem;
+  border-left: 4px solid var(--unknown);
+  background: var(--surface);
+}
+.filters label {
+  display: grid;
+  font-size: 0.85rem;
+  gap: 0.2rem;
+}
