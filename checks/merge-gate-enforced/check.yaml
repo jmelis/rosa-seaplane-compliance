@@ -1,27 +1,18 @@
 id: merge-gate-enforced
-title: The repository's merge gate for the default branch must require a pull request, approval from someone
-  other than the author, and passing status checks; that gate must be enforced so that it cannot be bypassed,
-  including by administrators; and direct pushes and force-pushes must be forbidden.
+title: Default branch protection
 kind: state
 targets: repos
 frequency: daily
 requirements:
 - id: KSI-CMT-VTD
-  why: Required status checks before merge = automated validation of changes.
-description: 'This check is mechanism-neutral. The collector normalizes how approval is required (GitHub
-  required reviews, or the Prow Tide merge bot''s labels, read from `openshift/release`) into `approval_gate`.
-  The policy judges two separate facts: that a gate exists, and that GitHub enforces it (merge restrictions
-  or a required `tide` status). A gate GitHub does not enforce can be skipped by a merge that ignores
-  it. Administrator bypass is reported separately.'
+  why: Verifies that repository settings require automated validation before merge.
+description: Checks whether the default branch requires independent approval and passing checks, restricts
+  direct and force pushes, and applies the gate to administrators.
 limits:
-- It checks configuration only. It shows the merge gate is set up and enforced, not that merges respected
-  it (that is merges-approved).
-- It reads classic branch protection for each repository's default branch. GitHub rulesets are not read,
-  so a gate enforced only through rulesets would look unenforced.
-- The approval requirement is read from the Prow Tide merge-bot configuration in the platform's configuration
-  repository (repository-level and organization-level files). A gate defined anywhere else is not seen.
-- A gate counts as enforced on GitHub only if branch protection restricts who may merge or requires the
-  merge bot's own status check. Other mechanisms are not recognised.
+- Reads classic GitHub branch protection. A gate implemented only through GitHub rulesets can appear unenforced.
+- Prow approval rules come from repository and organization Tide configurations. GitHub enforcement is recognized
+  through merge restrictions or a required Tide status.
+- This is a configuration snapshot. The merged PR check verifies what happened on individual merges.
 rules:
   merge-gate.no-branch-protection:
     kind: violation

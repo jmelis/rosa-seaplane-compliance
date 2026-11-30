@@ -7,7 +7,7 @@ This repository builds the Security Decision Record (SDR) for ROSA Seaplane's Fe
 | Concept | Meaning | Location |
 |---|---|---|
 | Requirement | A FedRAMP key security indicator (KSI) or rule | `fedramp/` |
-| SDR entry | The team's written answer to one requirement | `sdr/ksi/`, `sdr/rules/` |
+| SDR entry | The generated record for one KSI or applicable rule, combining the team's explanation with any linked check results | `out/sdr.json` |
 | Check | A collector, policy and tests for one question | `checks/<id>/` |
 | Evidence | Facts from one target in one run | `runs/<day>/<run-id>/evidence/<check>/` |
 | Result | Pass, fail, incomplete or error for a check and target | The run's `results.json` |
@@ -37,6 +37,7 @@ out/            Current SDR, metrics and private explorer
 |---|---|
 | `make sync` | Refresh FedRAMP data and report changes affecting local checks or text. Review the diff before committing. |
 | `make test` | Test policies, fixtures, schemas, collectors and the runner offline. |
+| `make check-sdr` | Validate the KSI and rule documentation against its schemas and the synced catalog. |
 | `make run` | Collect and evaluate each target. Write a new run with results and findings. |
 | `make sdr` | Build and validate the shared JSON and HTML SDR, daily metrics and private explorer. |
 | `make push` | Copy the latest run and matching SDR to the trust center stub. |
@@ -77,11 +78,20 @@ For live collection, keep sibling checkouts at `../rosa-seaplane` and `../rosa-s
 5. Add Rego tests, pass and fail fixtures, and collector tests with fake services.
 6. Run `make test`, then `make run CHECK=<id>` with credentials. See [adding a check](docs/adding-a-check.md).
 
-## Write an SDR entry
+## Document a KSI or FedRAMP rule
 
-Give each entry its requirement ID, team owner and `reviewed` flag. KSI entries have `measures`, `automation`, `validation` and `gaps`. Rule entries have `implementation`, `verification`, `validation`, optional document evidence and a manual `status` for rules without checks. Leave unwritten text empty. Draft text is labeled and assessor fields stay empty.
+`make sdr` generates a record for every KSI and applicable FedRAMP rule in the synced catalog, even when the team has yet to document it. To explain how Seaplane addresses a requirement, choose its existing ID and create or update the matching YAML file. The filename and the file's `id` field must match.
 
-A KSI with no checks is **Not Implemented**. At least two passing checks in the latest run and no declared gaps yield **Implemented**. Other checked KSIs are **Partially Implemented**. A checked rule needs one passing check and every linked check must pass. All 46 KSIs appear in the SDR. Coverage of applicable provider rules comes from the synced dataset and documented exclusions.
+| Requirement | Where to write | What to document |
+|---|---|---|
+| KSI | `sdr/ksi/<id>.yaml`, for example [KSI-IAM-SNU](sdr/ksi/KSI-IAM-SNU.yaml) | `measures`, `automation`, `validation` and `gaps` |
+| FedRAMP rule | `sdr/rules/<id>.yaml` | `implementation`, `verification`, `validation`, optional document evidence and a manual `status` for rules without checks |
+
+Include the team `owner` and `reviewed` flag. A draft can start with just its `id`. Leave unwritten text empty. The builder labels draft text and leaves assessor fields empty.
+
+Run `make check-sdr` after editing. It flags unknown keys and incorrect types, such as a single string for `gaps`. Both `make test` and `make sdr` run the same check. See the [KSI schema](sdr/schema/ksi.json) and [rule schema](sdr/schema/rule.json) for the accepted fields.
+
+A KSI with no checks is **Not Implemented**. At least two linked checks, all passing in the latest run, and no declared gaps yield **Implemented**. Other checked KSIs are **Partially Implemented**. A rule with linked checks is **Implemented** when every linked check passes. Document rule exclusions and their reasons in [not-applicable.yaml](sdr/rules/not-applicable.yaml).
 
 ## Repository rules
 

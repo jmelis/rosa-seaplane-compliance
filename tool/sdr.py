@@ -29,14 +29,6 @@ def written(entry, field, fallback=None):
     return [fallback] if fallback else []
 
 
-def links(catalog):
-    linked = defaultdict(dict)
-    for key, check in catalog.items():
-        for item in check["requirements"]:
-            linked[item["id"]][key] = item["why"]
-    return linked
-
-
 def evidence(key, run, base):
     item = run["checks"].get(key, {})
     result = item.get("result", "not run")
@@ -56,7 +48,7 @@ def build(root, runs, now, base=None):
     data = fedramp.dataset(root)
     package = yaml.safe_load((root / "sdr/package.yaml").read_text())
     run = runs[-1]
-    linked = links(catalog)
+    linked = checks.by_requirement(catalog)
     ksis = sorted(fedramp.ksis(data))
     metrics = history.metrics({key: linked[key] for key in ksis}, runs, now)
     shared = f"{base.rstrip('/')}/shared/sdr/{run['run_id']}" if base else None

@@ -64,3 +64,22 @@ class SDRTests(unittest.TestCase):
         check["requirements"].append({"id":rule,"why":"Fixture mapping."})
         p.write_text(yaml.safe_dump(check))
         self.assertEqual(status(built()), "Implemented")
+
+    def test_source_schema_reports_the_file_and_invalid_field(self):
+        for folder, key, fields, problem in [
+            ("ksi", "KSI-CMT-VTD", "meausres: example", "meausres"),
+            ("ksi", "KSI-CMT-VTD", "reviewed: 'false'", "$.reviewed"),
+            ("ksi", "KSI-CMT-VTD", "gaps: pending", "$.gaps"),
+            ("ksi", "KSI-CMT-VTD", "implementation: example", "implementation"),
+            ("rules", "VDR-TFR-MVX", "status: Done", "$.status"),
+            ("rules", "VDR-TFR-MVX", "automation: example", "automation"),
+            ("rules", "VDR-TFR-MVX", "evidence: [{description: Procedure}]", "location"),
+        ]:
+            with self.subTest(fields=fields):
+                path = self.root / "sdr" / folder / f"{key}.yaml"
+                path.write_text(f"id: {key}\n{fields}\n")
+                with self.assertRaises(ValueError) as caught:
+                    checks.sources(self.root)
+                self.assertIn(str(path), str(caught.exception))
+                self.assertIn(problem, str(caught.exception))
+                path.unlink()

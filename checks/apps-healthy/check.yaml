@@ -1,50 +1,20 @@
 id: apps-healthy
-title: After a deployment, the applications that make up the environment must be synchronized with their
-  desired state and healthy. A state that is transient while a rollout settles is tolerated; an application
-  that stays unhealthy, or never finishes settling, for the whole lookback window is not. The state is
-  read from the metrics the deployment tool reports, and is trusted only when it is recent and complete;
-  the evidence states what was checked.
+title: Argo CD application health
 kind: state
 targets: clusters
 frequency: daily
 requirements:
 - id: KSI-CMT-VTD
-  why: Validates changes throughout deployment, past the pipeline's own finish. After a deployment, it
-    confirms that the applications that make up each cluster are synchronized with their desired state
-    and healthy, using the state the deployment tool reports, and it fails when an application stays unhealthy,
-    out of sync or never settles for a sustained period (30 minutes by default). A state that is transient
-    while a rollout settles is tolerated. It depends on the platform's metrics being recent and complete,
-    and treats anything else as "could not tell", never as healthy.
-description: 'Read the health and sync state of deployed applications. The deployment tool''s application state
-  (`sync` and `health` per application) is scraped into Prometheus and forwarded to a metrics store behind
-  an API gateway in the regional account; its resource policy lets principals of that account run read
-  queries, and the read-only role is one, so **no cluster access is used or needed**. For each cluster
-  listed under `deployment: health:` (names only, plus the lookback window in minutes, a freshness limit
-  and a step) the collector finds the gateway by name, makes signed `GET` queries (`collectors/aws/sigv4.py`,
-  tested against AWS''s published vectors) and judges every application over the lookback window (30 minutes
-  by default): - **Unhealthy for the window:** it was never healthy and in sync at any step, and was bad
-  (out of sync, degraded, missing, unknown) at one or more. A violation. - **Stuck progressing:** it was
-  progressing at every step and never settled. A violation. - **Tolerated:** anything that was healthy
-  and in sync at least once in the window, so a rollout that settled or a blip that cleared is not flagged.
-  An application seen at fewer than 90% of the steps (new, renamed, metric gaps) is recorded as partially
-  observed and not judged. - **Could not tell, never a pass:** a failed query, a newest sample older than
-  the freshness limit (300 seconds by default), a cluster that reports no applications, or gaps across
-  the window make the collection incomplete, which is its own finding.'
+  why: Checks that deployed workloads settle into their desired state after the pipeline finishes.
+description: Argo CD metrics show whether each application reached a healthy, synchronized state during the
+  lookback window (30 minutes by default). The policy flags persistent degradation or a rollout that never
+  settles.
 limits:
-- It reads the state the deployment tool reports through the platform's metrics, so it depends on that
-  metrics pipeline and on the API gateway's resource policy; if either changes, collection becomes incomplete,
-  never a pass.
-- 'Only applications the deployment tool itself reports are examined: workloads it does not manage, and
-  anything inside an application''s pods, are not seen.'
-- An application is judged unhealthy only if it stayed so for the whole lookback window. A break that
-  began inside the window, or a short outage that ended before the run, is not flagged.
-- An application seen at fewer than 90% of the window's steps (new, renamed, or with metric gaps) is recorded
-  as partially observed and is not judged.
-- Metrics older than the freshness limit, an empty result for a cluster, or gaps across the window make
-  the collection incomplete, never a pass.
-- The regional metrics store only holds clusters that forward their metrics to it.
-- The state is a point-in-time reading of the last lookback window; a daily run does not see what happened
-  between runs.
+- Coverage includes Argo CD applications in clusters that forward metrics to the regional store. Pod internals
+  and unmanaged workloads are outside scope.
+- Applications observed at fewer than 90% of sampling steps receive no health judgment.
+- Stale or missing metrics, empty cluster results, and gaps in cluster-wide coverage can make the check incomplete.
+- A daily snapshot can miss short outages and changes between observation windows.
 rules:
   health.collection-incomplete:
     kind: incomplete
