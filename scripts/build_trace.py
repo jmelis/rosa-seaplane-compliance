@@ -405,13 +405,13 @@ def build(root: Path, coverage: dict, now: datetime, environment: str,
             own_missing.append("not mapped to any requirement")
         sc = scope[ar_id]
         if not sc["run"]:
-            own_missing.append("run the checks (make run-local): no collector manifest yet")
+            own_missing.append("run the checks (make run): no collector manifest yet")
         else:
             bad = [t["name"] for t in sc["targets"] if t["status"] in ("error", "not reached")]
             if bad:
                 own_missing.append(f"reach {len(bad)} target(s) not collected: {', '.join(bad)}")
         if ar_id not in results:
-            own_missing.append("no scan result yet (make run-local)")
+            own_missing.append("no scan result yet (make run)")
         ar_out[ar_id] = {
             **ar, "plan": plan, "impl": impl, "implemented": implemented,
             "implementation_state": "Implemented" if implemented else "Not implemented",
@@ -453,7 +453,7 @@ def main() -> None:
 
     cov_path = Path(args.coverage)
     if not cov_path.is_file():
-        sys.exit(f"ERROR: {cov_path} not found; run `make coverage` first.")
+        sys.exit(f"ERROR: {cov_path} not found; run `make report` first.")
     evidence_dir = Path(os.environ["RSC_EVIDENCE_DIR"]) if os.environ.get("RSC_EVIDENCE_DIR") else None
     try:
         trace = build(Path(args.root), json.loads(cov_path.read_text()), datetime.now(timezone.utc),

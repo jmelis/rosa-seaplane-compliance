@@ -4,7 +4,7 @@
 Runs every executable file in evidence/ (any language), each named by the AR
 FQDN it serves; the AR's text is looked up in gemara/*/controls.yaml for the log
 line. Assumes CWD is the repo root (true in the container at WORKDIR /workspace
-and locally via `make run-local`).
+and locally via `make run`).
 """
 import json
 import os

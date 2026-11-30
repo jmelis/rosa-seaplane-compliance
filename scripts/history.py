@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Append-only history of run records, in the evidence locker (S3) or a local folder.
+"""Append-only history of run records, in the evidence store (S3) or a local folder.
 
-Each `make record` appends one RUN RECORD (see scripts/build_record.py) here. The
+Each `make daily` appends one RUN RECORD (see scripts/build_record.py) here. The
 series is what the FedRAMP Security Decision Record has to carry for Class C
 (rule SDR-CSX-KMT: a 30-day summary, a past-year summary and ALL daily metric data,
 including the status of persistent validation, up to the past year where available).

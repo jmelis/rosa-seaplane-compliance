@@ -410,9 +410,9 @@ def render_markdown(report: dict) -> str:
 def build(root: Path, evidence_dir: Path, coverage_path: Path, now: datetime, argv: list) -> dict:
     evidence_dir = Path(evidence_dir)
     if not evidence_dir.is_dir() or not any(evidence_dir.glob("*/*.json")):
-        raise FindingsError(f"no evidence in {evidence_dir}. Run `make run-local` first.")
+        raise FindingsError(f"no evidence in {evidence_dir}. Run `make run` first.")
     if not Path(coverage_path).is_file():
-        raise FindingsError(f"{coverage_path} not found; run `make coverage` first.")
+        raise FindingsError(f"{coverage_path} not found; run `make report` first.")
     coverage = json.loads(Path(coverage_path).read_text())
     _, ars = build_trace.load_catalogs(root)
     evaluations = evaluate(evidence_dir, sorted(root.glob("opa/*/policy")), argv, root)

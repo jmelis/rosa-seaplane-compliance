@@ -8,7 +8,7 @@ set -euo pipefail
 #
 #   ./scripts/why.sh RSC.CMT.CTRL01.AR02
 #
-# Needs a local conftest and a previous `make run-local`. Reads only local files.
+# Needs a local conftest and a previous `make run`. Reads only local files.
 
 AR="${1:?usage: $0 <AR id, e.g. RSC.CMT.CTRL01.AR02>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,7 +16,7 @@ cd "${ROOT}"
 DIR="${RSC_EVIDENCE_DIR:-evidence/output}/${AR}"
 
 if [[ ! -d "${DIR}" ]]; then
-  echo "No evidence for ${AR} in ${DIR}. Run 'make run-local' first, or check the AR id." >&2
+  echo "No evidence for ${AR} in ${DIR}. Run 'make run' first, or check the AR id." >&2
   exit 1
 fi
 if ! command -v conftest >/dev/null 2>&1; then
