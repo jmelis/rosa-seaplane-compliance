@@ -1,0 +1,92 @@
+id: changes-deployed
+title: Every change merged to the default branch on the day evaluated (one UTC day) must have been deployed
+  to the environment by the automated deployment pipeline, the deployment must have succeeded, and the
+  environment must be running the head of the default branch, allowing a short delay for the deployment
+  itself. It confirms that deployments were applied and finished successfully; it does not confirm that
+  the deployed system is healthy afterwards (that is RSC.CMT.CTRL03.AR02), and the evidence states what
+  was checked.
+kind: event
+targets: pipelines
+frequency: daily
+requirements:
+- id: KSI-CMT-VTD
+  why: Extends the validation of changes past the merge. It confirms that each merged change was applied
+    to the environment by the automated deployment pipeline, that the pipeline finished successfully (the
+    regional pipeline also waits for the platform API to be live), and that the environment is running
+    the head of the branch. The health of the deployed workloads afterwards, which the pipeline does not
+    wait for, is checked separately (apps-healthy).
+description: '`changes-deployed` covers what happens after the merge. For each deployment pipeline listed
+  under `deployment:` in `environments/<env>.yaml` (names only, plus the repository and branch deployed
+  and an allowed delay), the collector reads the pipeline''s execution history and the Apply step''s exported
+  record (`APPLIED`, `APPLIED_SHA`) through the read-only role, and the repository''s merged pull requests
+  and branch head through `gh`. A merged change counts as deployed when a successful run applied it, or
+  applied a later commit that contains it (the pipelines run in superseded mode, so a newer run can overtake
+  an older one); the policy denies a change that was never deployed within the allowed delay, a head that
+  is not deployed, a latest run that failed and was not recovered or is stuck, and an applied record that
+  contradicts the run''s status. A run that failed and was later recovered is kept in the evidence but
+  is not a violation. It shows that deployments were applied and finished, **not** that what was deployed
+  is healthy afterwards: nothing in the pipelines waits for that, which is why `apps-healthy` exists.'
+limits:
+- only the deployment pipelines of the selected environment are examined; a change deployed some other
+  way is not seen
+- it shows that the pipeline applied each merged change and finished successfully, not that the deployed
+  system is healthy afterwards (the health of the deployed applications is checked separately, by apps-healthy)
+- a run that failed and was later followed by a successful run of the same or a later commit is recorded
+  as recovered and is not a violation by itself
+- the pipelines run in superseded mode, so a change can be deployed by a later run that contains it; this
+  is checked with the commit history, for a bounded number of later runs
+- commits pushed straight to the branch are not pull requests, so only the head of the branch is checked
+  for them
+- the optional pre-merge end-to-end test is a separate signal and is not measured here
+- The pipeline itself does not wait for the deployed applications to become healthy. The management pipeline
+  waits for nothing after bootstrapping the deployment tool, and the regional pipeline waits only for
+  the platform API to be live. Whether the applications are healthy afterwards is read separately, from
+  the deployment tool's metrics, by apps-healthy.
+- Execution history is read up to 30 pages of 100 runs and merged pull requests up to 20 pages of 50.
+  Collection is marked incomplete, never silently truncated, past either cap.
+- A merged change counts as deployed if one of the first three successful runs after it applied it, or
+  applied a commit that contains it. One deployed only by a later run than that is reported as not deployed.
+- Only the changes merged on the one UTC day collected (default yesterday, RSC_DATE) are examined; a day
+  with no merge passes. Runs are read from the start of that day up to the collection time, since a change
+  merged late is deployed after the day ends.
+- Time is judged against the collection's own timestamp and an allowed lag set in the environment configuration.
+  A change or head newer than the lag is not judged yet; a backfilled day is judged as of the day it is
+  collected.
+- The head of the branch and the latest run describe the present, not the covered day, so a backfill does
+  not judge them (config/history/ar-basis.yaml, state_rules).
+- The applied record is the pipeline's own export. If it is absent on a successful run, that run is taken
+  to have applied its source commit, which the build itself asserts.
+rules:
+  deployment.collection-incomplete:
+    kind: incomplete
+    title: The deployment history could not be fully read
+    fix: Read the reason in the message (a page cap, a record or a comparison that failed). Fix the access
+      and re-run (for a past day, `make daily DATE=<day>`). Until then nothing can be concluded about
+      whether changes reached this environment.
+  deployment.change-not-deployed:
+    kind: violation
+    title: A merged change was never deployed by a successful run
+    fix: 'Find out why the pipeline never applied it (open the failed or missing run), fix the cause and
+      re-run the pipeline on the current head of the branch: that also deploys the earlier changes the
+      head contains.'
+  deployment.head-not-deployed:
+    kind: violation
+    title: The environment is not running the head of the branch
+    fix: Re-run the pipeline on the head of the branch and fix whatever made the last run fail or never
+      start. Until it succeeds the environment is running older code than was merged.
+  deployment.latest-execution-failed:
+    kind: violation
+    title: The latest deployment run failed and was not recovered
+    fix: Open the failed run, fix the cause and re-run it. A failed run that a later successful run recovers
+      is not reported.
+  deployment.latest-execution-stuck:
+    kind: violation
+    title: The latest deployment run is stuck
+    fix: Open the run and find what it is waiting for. Stop it and start it again if it cannot finish,
+      then confirm the environment reaches the head of the branch.
+  deployment.record-contradicts-status:
+    kind: violation
+    title: The pipeline's applied record contradicts the run's status
+    fix: The run's status and its own applied record disagree (for example a succeeded run that says it
+      applied nothing, or applied another commit). Inspect that run's Apply step and fix the pipeline,
+      since its record is what the deployment check relies on.

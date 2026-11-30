@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CHECK_DIR="${RSC_ROOT}/checks/${RSC_CHECK}"
+source "${RSC_ROOT}/lib/collect.sh"
+: "${GITHUB_TOKEN:?set GITHUB_TOKEN for read access}"
+rsc_day_window || exit 1
+export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
+regions="$(python3 "${RSC_ROOT}/tool/environment.py" --regions "${RSC_ENV}")"
+
+collect_target() {
+  local pipeline="$1" out="$2" dep account profile
+  dep="$(python3 "${RSC_ROOT}/tool/environment.py" --deployment "${RSC_ENV:-integration}")" || return 1
+  account="$(jq -r --arg p "${pipeline}" '.pipelines[] | select(.name == $p) | .account' <<<"${dep}")"
+  [[ -n "${account}" ]] || { echo "pipeline ${pipeline} is not in the environment's deployment block" >&2; return 1; }
+  profile="${AWS_PROFILE}"
+  python3 "${CHECK_DIR}/deployment_pipeline.py" --check "${RSC_CHECK}" --target "${pipeline}" --profile "${profile}" \
+    --region "${regions%%,*}" \
+    --repository "$(jq -r .repository <<<"${dep}")" --branch "$(jq -r '.branch // ""' <<<"${dep}")" \
+    --lag-minutes "$(jq -r .allowed_lag_minutes <<<"${dep}")" \
+    --date "${DAY_DATE}" >"${out}" || return 1
+}
+
+collect_target "$1" "${RSC_OUT}"
