@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Load and validate checks/merges-approved/automation.yaml; print it as JSON for the collectors.
-
-    automation_config.py [path]
-
-Output: {"change_authors": [login...], "merge_automation": [login...],
-         "exemption_approved": bool}
-`exemption_approved` is true only when every change author has at least one
-`approved-by`. Logins are normalized (no "[bot]" suffix).
-"""
+"""Read the identities and approvals defined in automation.yaml."""
 import json
 import sys
 from pathlib import Path

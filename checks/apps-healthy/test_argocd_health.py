@@ -1,17 +1,16 @@
-import io
 import json
 import sys
 import unittest
 import urllib.error
-from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(ROOT))
 
+from collectors.aws.client import AwsError
 import argocd_health as h  # noqa: E402
 
 CHECK = "apps-healthy"
@@ -377,7 +376,7 @@ class FakeAws:
             return {"item": [{"stageName": s} for s in (self.stages if self.stages is not None else ["prod"])]}
         if args[:2] == ("configure", "export-credentials"):
             if self.creds is None:
-                raise h.AwsError("no credentials")
+                raise AwsError("no credentials")
             return self.creds
         raise AssertionError(f"unexpected aws call {args}")
 
@@ -410,7 +409,7 @@ class Discovery(unittest.TestCase):
     def test_an_aws_failure_during_discovery_is_a_collection_error(self):
         class Denied(FakeAws):
             def call(self, *args, region=None):
-                raise h.AwsError("access denied")
+                raise AwsError("access denied")
 
         with self.assertRaises(h.CollectionError):
             h.discover_base_url(Denied(), "us-east-1")
@@ -423,21 +422,15 @@ class Discovery(unittest.TestCase):
             h.read_credentials(FakeAws(creds={"AccessKeyId": "x"}))
 
 
-class Main(unittest.TestCase):
-    def run_main(self, argv, aws=None, metrics=None):
-        out = io.StringIO()
-        with mock.patch.object(sys, "argv", ["argocd_health.py", *argv]), \
-                mock.patch.object(h, "Aws", return_value=aws or FakeAws(apis=[{"id": "abc123", "name": "regional-rhobs"}], creds=CREDS)), \
-                mock.patch.object(h, "Metrics", return_value=metrics or FakeMetrics(current=[instant("a", OK)], matrix=[whole("a", OK)])), \
-                redirect_stdout(out):
-            h.main()
-        return json.loads(out.getvalue())
+class ReadCluster(unittest.TestCase):
+    def read(self, profile="rsc-regional-ro", aws=None):
+        fake_metrics = FakeMetrics(current=[instant("a", OK)], matrix=[whole("a", OK)])
+        with mock.patch.object(h, "Aws", return_value=aws), mock.patch.object(h, "Metrics", return_value=fake_metrics):
+            return h.read_cluster(CHECK, "example-cluster", profile, "us-east-1", 30, 300, 60)
 
-    BASE = ["--check", CHECK, "--target", "example-cluster", "--profile", "rsc-regional-ro", "--region", "us-east-1"]
-
-    def test_prints_evidence_and_makes_only_read_calls(self):
+    def test_returns_evidence_and_makes_only_read_calls(self):
         aws = FakeAws(apis=[{"id": "abc123", "name": "regional-rhobs"}], creds=CREDS)
-        evidence = self.run_main(self.BASE, aws=aws)
+        evidence = self.read(aws=aws)
         self.assertEqual(evidence["target"], "example-cluster")
         for call in aws.calls:
             self.assertTrue(call[0] == "apigateway" and call[1].startswith("get-") or call[:2] == ("configure", "export-credentials"), call)
@@ -445,14 +438,14 @@ class Main(unittest.TestCase):
 
     def test_only_read_only_profiles_are_accepted(self):
         for profile in ("rsc-regional-admin", "rsc-admin", "default", "rsc-regional-ro; rm", "personal"):
-            with self.assertRaises(SystemExit) as cm:
-                self.run_main(["--check", CHECK, "--target", "example-cluster", "--profile", profile, "--region", "us-east-1"])
+            with self.assertRaises(h.CollectionError) as cm:
+                self.read(profile=profile)
             self.assertIn("read-only", str(cm.exception))
 
-    def test_discovery_failure_is_an_error_and_prints_no_evidence(self):
-        with self.assertRaises(SystemExit) as cm:
-            self.run_main(self.BASE, aws=FakeAws(apis=[]))
-        self.assertIn("ERROR", str(cm.exception))
+    def test_discovery_failure_is_an_error(self):
+        with self.assertRaises(h.CollectionError) as cm:
+            self.read(aws=FakeAws(apis=[]))
+        self.assertIn("metrics API gateway", str(cm.exception))
 
 
 if __name__ == "__main__":

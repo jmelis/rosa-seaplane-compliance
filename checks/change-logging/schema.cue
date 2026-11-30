@@ -1,6 +1,6 @@
 // Shape of the evidence change-logging is evaluated against: the results of the
 // Prowler checks listed in checks/change-logging/prowler.yaml for one target (an AWS account
-// today), as normalized by prowler_findings.py. Matches
+// today), as normalized by collectors/prowler.py. Matches
 // fixtures/. Only the fields the policy needs are kept:
 // never the raw Prowler output, account IDs, ARNs or compliance blobs.
 check: string

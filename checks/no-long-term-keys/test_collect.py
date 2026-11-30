@@ -18,9 +18,9 @@ profile="$(sed -n 's/.*--profile \([^ ]*\).*/\1/p' <<<"$args")"
 echo "$profile $args" >> "${FAKE_AWS_DIR}/calls.log"
 case "$args" in
   *generate-credential-report*)
-    [[ -f "${FAKE_AWS_DIR}/${profile}.never-ready" ]] && { echo "INPROGRESS"; exit 0; }
+    [[ -f "${FAKE_AWS_DIR}/${profile}.never-ready" ]] && { echo '{"State":"INPROGRESS"}' ; exit 0; }
     [[ -f "${FAKE_AWS_DIR}/${profile}.denied" ]] && { echo "An error occurred (AccessDenied)" >&2; exit 1; }
-    echo "COMPLETE" ;;
+    echo '{"State":"COMPLETE"}'  ;;
   *get-credential-report*)
     cat "${FAKE_AWS_DIR}/${profile}.report" ;;
   *) echo "unexpected aws call: $args" >&2; exit 2 ;;
@@ -81,7 +81,9 @@ class AwsCollector(unittest.TestCase):
             self.account(a, ACTIVE_KEY if a == "regional" else CLEAN)
         self.run_collector()
         ev = self.evidence("regional")
-        self.assertEqual((ev["check"], ev["target"], ev["collection"]["complete"]), (CHECK, "regional", True))
+        self.assertEqual((ev["check"], ev["target"], ev["target_type"]), (CHECK, "regional", "aws-account"))
+        self.assertEqual(ev["collection"], {"complete": True, "source": "iam-credential-report",
+                                            "generated_at": "2026-11-24T10:00:00+00:00"})
         svc = next(p for p in ev["principals"] if p["name"] == "svc")
         self.assertEqual([c["active"] for c in svc["credentials"]], [True, False])
 
@@ -100,7 +102,7 @@ class AwsCollector(unittest.TestCase):
         self.account("regional", report("only-a-user,arn:y,false,false,false"))  # no root row
         self.account("management-mc01", CLEAN)
         self.run_collector()
-        self.assertFalse((Path(self.tmp.name) / "out" / CHECK / "regional.json").read_text())
+        self.assertFalse((Path(self.tmp.name) / "out" / CHECK / "regional.json").exists())
 
     def test_all_accounts_failing_fails_the_collector(self):
         for a in ("central", "regional", "management-mc01"):

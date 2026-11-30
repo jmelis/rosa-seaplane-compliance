@@ -1,34 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CHECK_DIR="${RSC_ROOT}/checks/${RSC_CHECK}"
-source "${RSC_ROOT}/lib/collect.sh"
+source "${RSC_ROOT}/collectors/github/repository.sh"
 : "${GITHUB_TOKEN:?set GITHUB_TOKEN for read access}"
-export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
 
 collect_repo() {
-  local repo="$1" out="$2" owner="${1%%/*}" name="${1##*/}" branch raw protected=true errf
-  local gate
+  local repo="$1" out="$2" branch raw gate
   branch="$(rsc_default_branch "${repo}")" || return 1
-  errf="$(mktemp)"
-  if ! raw="$(gh api "repos/${repo}/branches/${branch}/protection" 2>"${errf}")"; then
-    if grep -q "Branch not protected" "${errf}"; then
-      # An unprotected default branch is a finding, not a collection error.
-      raw='{}'
-      protected=false
-    else
-      cat "${errf}" >&2
-      rm -f "${errf}"
-      return 1
-    fi
-  fi
-  rm -f "${errf}"
-
+  raw="$(rsc_branch_protection "${repo}" "${branch}")" || return 1
   gate="$(rsc_tide_gate "${repo}" "${branch}")" || return 1
 
-  jq --arg check_id "${RSC_CHECK}" --arg repo "${repo}" --arg branch "${branch}" --argjson protected "${protected}" \
+  jq --arg check_id "${RSC_CHECK}" --arg repo "${repo}" --arg branch "${branch}" \
     --arg generated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson tide "${gate}" '
-    . as $p
+    (. != null) as $protected | (. // {}) as $p
     | ($p.required_pull_request_reviews.required_approving_review_count // 0) as $reviews
     | (($p.required_status_checks.contexts // []) | index("tide") != null) as $tide_required
     | (($p.restrictions // null) != null) as $restricted

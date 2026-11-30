@@ -8,10 +8,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(ROOT))
 
-import prowler_findings as pf  # noqa: E402
+from collectors import prowler as pf  # noqa: E402
 
 CHECK = "change-logging"
 REGO = ROOT / "checks/change-logging/policy.rego"
@@ -51,4 +50,4 @@ class Record(unittest.TestCase):
         version = DOC["prowler-version"]
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
         self.assertIn(f"prowler=={version}", (ROOT / "README.md").read_text())
-        self.assertEqual(pf.load_checks(CHECK)[0], version)
+        self.assertEqual(pf.load_checks(CHECK, Path(__file__).with_name("prowler.yaml"))[0], version)

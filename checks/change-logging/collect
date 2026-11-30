@@ -1,16 +1,26 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
 
-CHECK_DIR="${RSC_ROOT}/checks/${RSC_CHECK}"
-source "${RSC_ROOT}/lib/collect.sh"
-export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
-regions="$(python3 "${RSC_ROOT}/tool/environment.py" --regions "${RSC_ENV}")"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-collect_target() {
-  local account="$1" out="$2" profile
-  profile="${AWS_PROFILE}"
-  python3 "${CHECK_DIR}/prowler_findings.py" --check "${RSC_CHECK}" --target "${account}" --profile "${profile}" \
-    --regions "${regions}" >"${out}" || return 1
-}
+from collectors import prowler
+from collectors.runtime import run
+from tool import environment
 
-collect_target "$1" "${RSC_OUT}"
+
+def collect(target):
+    regions = environment.load()["regions"]
+    if not regions:
+        raise prowler.ProwlerError("no regions to check")
+    check = os.environ["RSC_CHECK"]
+    version, checks = prowler.load_checks(check, Path(__file__).with_name("prowler.yaml"))
+    scan = prowler.scan(os.environ["AWS_PROFILE"], regions, os.getenv("RSC_PROWLER") or "prowler",
+                        int(os.getenv("RSC_PROWLER_TIMEOUT", "900")), version, checks)
+    return {"check": check, "target": target, "target_type": "aws_accounts",
+            "collected_at": scan["collection"]["generated_at"], **scan}
+
+
+if __name__ == "__main__":
+    run(collect)

@@ -1,36 +1,17 @@
-"""A thin, paced and retrying wrapper over the aws CLI, shared by the AWS collectors.
-
-JSON in, JSON out, through one profile (always a read-only one: collectors never take
-an admin profile). Throttling is retried with backoff; any other failure raises
-AwsError with a message that never contains an account ID.
-"""
+"""Run AWS CLI reads with throttling retries and account ID masking."""
 import json
 import os
 import re
 import subprocess
 import time
-from datetime import datetime, timezone
 
-ID_RE = re.compile(r"[0-9]{12}")
+from collectors.runtime import mask_account_ids
+
 THROTTLE_RE = re.compile(r"Throttling|Rate exceeded|TooManyRequests", re.I)
 
 
 class AwsError(RuntimeError):
     pass
-
-
-def mask(text: str) -> str:
-    return ID_RE.sub("<ID>", text)
-
-
-def utc_iso(value) -> str:
-    if isinstance(value, (int, float)):
-        dt = datetime.fromtimestamp(value, timezone.utc)
-    else:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class Aws:
@@ -60,5 +41,5 @@ class Aws:
             if THROTTLE_RE.search(err) and attempt < self.retries:
                 self._sleep(min(self.backoff * (2 ** attempt), 30))
                 continue
-            raise AwsError(mask(err.splitlines()[-1] if err else "aws call failed")[:200])
+            raise AwsError(mask_account_ids(err.splitlines()[-1] if err else "aws call failed")[:200])
         raise AwsError("throttled")  # pragma: no cover (loop always returns or raises)

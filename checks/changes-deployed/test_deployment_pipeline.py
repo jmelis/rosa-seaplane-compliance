@@ -1,3 +1,4 @@
+import os
 import json
 import re
 import subprocess
@@ -8,10 +9,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(ROOT))
 
+from collectors.aws import codepipeline
+from collectors.github import commits
 import deployment_pipeline as d  # noqa: E402
-from aws_cli import Aws, AwsError  # noqa: E402
+from collectors.aws.client import Aws, AwsError  # noqa: E402
 
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
 CHECK = "changes-deployed"
@@ -272,14 +275,14 @@ class Paging(unittest.TestCase):
         self.assertTrue(ev["collection"]["complete"])
 
     def test_history_that_never_reaches_the_window_start_within_the_page_cap_is_incomplete(self):
-        original = d.MAX_EXECUTION_PAGES
-        d.MAX_EXECUTION_PAGES = 2
+        original = codepipeline.MAX_EXECUTION_PAGES
+        codepipeline.MAX_EXECUTION_PAGES = 2
         try:
             pages = [[summary(f"p{i}", "Succeeded", 5 + i, sha(2))] for i in range(5)]
             ev = collect(FakeAws(pages, {f"p{i}": (True, sha(2)) for i in range(5)}),
                          FakeGh([[]], head={"sha": sha(2), "date": at(5)}))
         finally:
-            d.MAX_EXECUTION_PAGES = original
+            codepipeline.MAX_EXECUTION_PAGES = original
         self.assertFalse(ev["collection"]["complete"])
         self.assertTrue(any("pages" in p for p in ev["collection"]["problems"]))
 
@@ -293,13 +296,13 @@ class Paging(unittest.TestCase):
         self.assertEqual([c["sha"] for c in ev["merged_commits"]], [sha(1), sha(2)])   # oldest first, window only
 
     def test_the_pull_request_page_cap_makes_the_collection_incomplete(self):
-        original = d.MAX_PR_PAGES
-        d.MAX_PR_PAGES = 2
+        original = commits.MAX_PR_PAGES
+        commits.MAX_PR_PAGES = 2
         try:
             fg = FakeGh([[pr(sha(2), 5.2, 5.2)], [pr(sha(3), 6, 6)], [pr(sha(4), 7, 7)]], head={"sha": sha(2), "date": at(5.2)})
             ev = collect(FakeAws([[summary("a", "Succeeded", 5, sha(2))]], {"a": (True, sha(2))}), fg)
         finally:
-            d.MAX_PR_PAGES = original
+            commits.MAX_PR_PAGES = original
         self.assertFalse(ev["collection"]["complete"])
 
     def test_duplicates_and_pull_requests_without_a_merge_commit_are_dropped(self):
@@ -480,15 +483,15 @@ class OneDay(unittest.TestCase):
         self.assertEqual([x["commit"] for x in ev["executions"]], [sha(10)])      # the run before the day is not read in
 
     def test_the_cli_takes_a_date_and_refuses_a_malformed_one(self):
-        res = subprocess.run([sys.executable, str(ROOT / "checks/changes-deployed/deployment_pipeline.py"), "--check", CHECK, "--target", "p",
-                              "--profile", "x", "--region", "us-east-1", "--repository", REPO, "--date", "2026-13-01"],
-                             capture_output=True, text=True)
+        res = subprocess.run([ROOT / "checks/changes-deployed/collect", "example"], capture_output=True, text=True,
+                             env={**os.environ, "GITHUB_TOKEN": "fake", "RSC_DATE": "yesterday"})
         self.assertNotEqual(res.returncode, 0)
+        self.assertIn("YYYY-MM-DD", res.stderr)
 
 
 class Arguments(unittest.TestCase):
     def test_an_empty_branch_means_the_repositorys_default_branch(self):
-        self.assertEqual(d.default_branch(FakeGh(default_branch="trunk").gh(), REPO), "trunk")
+        self.assertEqual(commits.default_branch(FakeGh(default_branch="trunk").gh(), REPO), "trunk")
 
     def test_parse_time_accepts_z_offsets_and_epochs(self):
         self.assertEqual(d.parse_time("2026-11-24T12:00:00Z"), NOW)

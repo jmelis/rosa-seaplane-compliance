@@ -21,7 +21,8 @@ fedramp/        Synced rules, schemas and their provenance
 sdr/            Package metadata, KSI drafts, rule entries and exclusions
 checks/         One folder per check
 environments/   Repositories, accounts, pipelines and clusters
-lib/            Shared collector helpers
+collectors/     Source readers for AWS, GitHub, Prometheus and Prowler
+lib/            Shared UTC event windows
 tool/           Collection, evaluation, history and reporting
 trustcenter/    Local append-only publisher
 tests/          Runner and repository tests
@@ -71,7 +72,7 @@ For live collection, keep sibling checkouts at `../rosa-seaplane` and `../rosa-s
 
 1. Create `checks/<id>/check.yaml` with a neutral title, requirements, rules and limits.
 2. Pick event or state and a target type from the environment.
-3. Write an executable `collect` that reads one target and writes one JSON file.
+3. Write an executable `collect` that reads one target and writes one JSON file. Reuse the [source readers](docs/collectors.md).
 4. Describe the evidence in `schema.cue`. Write the guarded policy in `policy.rego`.
 5. Add Rego tests, pass and fail fixtures, and collector tests with fake services.
 6. Run `make test`, then `make run CHECK=<id>` with credentials. See [adding a check](docs/adding-a-check.md).
