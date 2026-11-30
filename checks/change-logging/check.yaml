@@ -1,0 +1,66 @@
+id: change-logging
+title: In every in-scope account, an audit log must record the modifications made to the cloud environment
+  in each region checked, and an alert must exist for the logging itself being stopped or altered. It
+  confirms that the logging and the alert are configured; it does not cover alerts on other kinds of change
+  or whether anyone responds, and the evidence states what was checked.
+kind: state
+targets: accounts
+frequency: daily
+requirements:
+- id: KSI-CMT-LMC
+  why: Confirms that each in-scope account's audit log is on in every region checked and records management
+    write events (where modifications to the environment appear), and that an alert exists for the logging
+    itself being stopped or altered. This is the configuration half of logging and monitoring modifications.
+    It does not cover alerts on other kinds of change, or whether anyone responds to an alert.
+description: '`change-logging` asks, per AWS account, whether modifications to the environment are logged
+  and whether anyone is alerted if that logging is stopped. It uses **Prowler** as the data source and
+  lets Prowler''s PASS/FAIL be the verdict for what its checks measure, under one rule: before a check
+  is relied on, its meaning is read against the requirement. `checks/change-logging/prowler.yaml` records
+  that reading for all 16 candidate checks (3 chosen, 13 left out, each with the reason) and what the
+  chosen set does not cover. The Rego adds only what Prowler cannot say about itself: every required check
+  must have a result, and "no result" or any status other than PASS or FAIL (such as MANUAL) is denied,
+  never passed. Prowler runs through the read-only role, its version is pinned, and its raw output (IDs,
+  ARNs, compliance text) is discarded: only the fields the policy needs are kept.'
+limits:
+- Prowler's trail checks pass when any trail visible in the account is logging, including an organization-wide
+  trail the account does not own. They do not confirm that the account has a trail of its own.
+- The verdict on each fact is Prowler's, at the pinned version. A different version may measure a check
+  differently, so the collector refuses any other version.
+- Alarms on specific kinds of change (network, IAM policy, security groups, storage policy, keys, organization);
+  only an alarm on changes to the logging itself.
+- Who receives an alarm, whether anyone responds, and whether the alarm has an action. The check only
+  confirms that a filter and an alarm exist.
+- How fresh the CloudWatch delivery is (the 24 hour delivery check was left out on purpose, see considered-and-left-out
+  above).
+- Object-level data events, and the history of resource configuration.
+- Regions other than the ones checked (the environment's regions). A multi-region trail covers them, but
+  only the checked regions are examined.
+- Modifications made to an account that is not in scope.
+rules:
+  change-logging.collection-incomplete:
+    kind: incomplete
+    title: The Prowler collection was incomplete
+    fix: 'Re-run the collection and read the collector output: check the pinned Prowler version is installed
+      and the read-only profile can read the account.'
+  change-logging.check-no-result:
+    kind: incomplete
+    title: A required check left no result
+    fix: Prowler could not assess this check (usually a permission or API error listing the service).
+      Re-run and read the collector output. A check that did not run is never treated as passed.
+  change-logging.check-no-region-result:
+    kind: incomplete
+    title: A required check left no result for a region
+    fix: Re-run and confirm the read-only profile can read that region. A region with no result is never
+      treated as passed.
+  change-logging.check-failed:
+    kind: violation
+    title: A change-logging check failed
+    fix: Fix what the check reports. Make sure a multi-region trail records management events in every
+      region, and create a metric filter and an alarm on changes to the logging itself (creating, updating
+      or deleting a trail, starting or stopping logging) on the log group the trail delivers to, with
+      a notification target.
+  change-logging.check-not-assessed:
+    kind: incomplete
+    title: A check could not be assessed
+    fix: Prowler returned a status other than pass or fail (for example MANUAL because it could not list
+      what it needed). Resolve the cause named in the message, then re-run.
