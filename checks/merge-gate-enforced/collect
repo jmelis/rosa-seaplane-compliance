@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CHECK_DIR="${RSC_ROOT}/checks/${RSC_CHECK}"
+source "${RSC_ROOT}/lib/collect.sh"
+: "${GITHUB_TOKEN:?set GITHUB_TOKEN for read access}"
+export PYTHONPATH="${RSC_ROOT}/lib${PYTHONPATH:+:${PYTHONPATH}}"
+
+collect_repo() {
+  local repo="$1" out="$2" owner="${1%%/*}" name="${1##*/}" branch raw protected=true errf
+  local gate
+  branch="$(rsc_default_branch "${repo}")" || return 1
+  errf="$(mktemp)"
+  if ! raw="$(gh api "repos/${repo}/branches/${branch}/protection" 2>"${errf}")"; then
+    if grep -q "Branch not protected" "${errf}"; then
+      # An unprotected default branch is a finding, not a collection error.
+      raw='{}'
+      protected=false
+    else
+      cat "${errf}" >&2
+      rm -f "${errf}"
+      return 1
+    fi
+  fi
+  rm -f "${errf}"
+
+  gate="$(rsc_tide_gate "${repo}" "${branch}")" || return 1
+
+  jq --arg ar "${RSC_CHECK}" --arg repo "${repo}" --arg branch "${branch}" --argjson protected "${protected}" \
+    --arg generated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson tide "${gate}" '
+    . as $p
+    | ($p.required_pull_request_reviews.required_approving_review_count // 0) as $reviews
+    | (($p.required_status_checks.contexts // []) | index("tide") != null) as $tide_required
+    | (($p.restrictions // null) != null) as $restricted
+    | (if $reviews >= 1 then
+         {mechanism: "github-required-reviews", requires_approval: true, enforced_on_github: true}
+       elif $tide.queries > 0 then
+         {mechanism: "prow-tide", requires_approval: $tide.requires_approval,
+          enforced_on_github: ($restricted or $tide_required),
+          queries_without_approval: $tide.queries_without_approval}
+       else
+         {mechanism: "none", requires_approval: false, enforced_on_github: false}
+       end) as $gate
+    | {check: $ar, target: $repo, collected_at: $generated_at, repository: $repo,
+       branch: $branch, protected: $protected, protection: $p, approval_gate: $gate}
+  ' <<<"${raw}" >"${out}" || return 1
+}
+
+collect_repo "$1" "${RSC_OUT}"

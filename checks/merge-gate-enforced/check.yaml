@@ -1,0 +1,54 @@
+id: merge-gate-enforced
+title: The repository's merge gate for the default branch must require a pull request, approval from someone
+  other than the author, and passing status checks; that gate must be enforced so that it cannot be bypassed,
+  including by administrators; and direct pushes and force-pushes must be forbidden.
+kind: state
+targets: repos
+frequency: daily
+requirements:
+- id: KSI-CMT-VTD
+  why: Required status checks before merge = automated validation of changes.
+description: 'This check is mechanism-neutral. The collector normalizes how approval is required (GitHub
+  required reviews, or the Prow Tide merge bot''s labels, read from `openshift/release`) into `approval_gate`.
+  The policy judges two separate facts: that a gate exists, and that GitHub enforces it (merge restrictions
+  or a required `tide` status). A gate GitHub does not enforce can be skipped by a merge that ignores
+  it. Administrator bypass is reported separately.'
+limits:
+- It checks configuration only. It shows the merge gate is set up and enforced, not that merges respected
+  it (that is merges-approved).
+- It reads classic branch protection for each repository's default branch. GitHub rulesets are not read,
+  so a gate enforced only through rulesets would look unenforced.
+- The approval requirement is read from the Prow Tide merge-bot configuration in the platform's configuration
+  repository (repository-level and organization-level files). A gate defined anywhere else is not seen.
+- A gate counts as enforced on GitHub only if branch protection restricts who may merge or requires the
+  merge bot's own status check. Other mechanisms are not recognised.
+rules:
+  merge-gate.no-branch-protection:
+    kind: violation
+    title: The default branch has no protection
+    fix: 'Protect the default branch: require a pull request, required status checks and an approval before
+      merge, and forbid force-pushes.'
+  merge-gate.no-approval-required:
+    kind: violation
+    title: No approval is required before merge
+    fix: 'Require approval from someone other than the author before merge: GitHub required reviews, or
+      a merge bot (for example Prow Tide) whose merge rules require approval labels for every author.'
+  merge-gate.approval-not-enforced:
+    kind: violation
+    title: The approval requirement is not enforced on GitHub
+    fix: 'Make GitHub itself stop a merge that skips the gate: restrict who may merge, or require the
+      merge bot''s own status check (for example `tide`) in the branch protection. Until then anyone with
+      write access can merge once CI is green.'
+  merge-gate.no-required-checks:
+    kind: violation
+    title: No required status checks
+    fix: Configure required status checks on the default branch so nothing merges with failing CI.
+  merge-gate.force-pushes-allowed:
+    kind: violation
+    title: Force-pushes to the default branch are allowed
+    fix: Disable force-pushes on the default branch.
+  merge-gate.admin-bypass:
+    kind: violation
+    title: Administrators can bypass the protection
+    fix: Enforce the branch protection for administrators, so they cannot bypass reviews and checks with
+      a direct push or merge.
