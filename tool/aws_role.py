@@ -6,10 +6,10 @@ environments/aws-readonly-role.yaml. This script applies that file to the
 accounts of an environment. It is a stopgap until the role lives in the platform's
 Terraform.
 
-    aws_readonly_role.py plan   --env integration [--account A|all]
-    aws_readonly_role.py apply  --env integration [--account A|all] --yes
-    aws_readonly_role.py verify --env integration [--account A|all]
-    aws_readonly_role.py delete --env integration [--account A|all] --yes
+    python -m tool aws-role plan   --env integration [--account A|all]
+    python -m tool aws-role apply  --env integration [--account A|all] --yes
+    python -m tool aws-role verify --env integration [--account A|all]
+    python -m tool aws-role delete --env integration [--account A|all] --yes
 
 Access is set up as the platform's own dev scripts do (see tool/aws_access.py):
 a temporary AWS config built from the account snapshot, never ~/.aws/config.

@@ -60,7 +60,7 @@ rules:
     kind: incomplete
     title: The deployment history could not be fully read
     fix: Read the reason in the message (a page cap, a record or a comparison that failed). Fix the access
-      and re-run (for a past day, `make daily DATE=<day>`). Until then nothing can be concluded about
+      and re-run (for a past day, `make run CHECK=changes-deployed DATE=<day>`). Until then nothing can be concluded about
       whether changes reached this environment.
   deployment.change-not-deployed:
     kind: violation

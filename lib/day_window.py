@@ -9,7 +9,7 @@ D 00:00:00Z belongs to D, one at exactly D+1 00:00:00Z belongs to D+1, one at
 D 23:59:59.999Z belongs to D. Taking the end as exclusive means nothing falls between two
 days or into both.
 
-Defaults come from the environment, so `make daily` fixes one day for every collector:
+Defaults come from the environment, so `make run` fixes one day for every collector:
 RSC_DATE (default: yesterday, UTC), RSC_SETTLE_MINUTES (default 120), RSC_ALLOW_EARLY=1.
 
 Refused: a malformed date; today or a later day (the day is not complete); a day whose
