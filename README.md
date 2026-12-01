@@ -61,7 +61,7 @@ make push
 
 The default environment is `integration`. Use `ENV=stage` to select stage, `CHECK=merges-approved` for one check, or `DATE=YYYY-MM-DD` to select the UTC event day. State checks observe the present. The SDR uses the most recently started run, including a partial run. An omitted check shows as not run. Use `python -m tool sync --check` for a read-only upstream comparison.
 
-## Stage evidence for complyctl
+## Stage evidence by target
 
 Stage a completed full run into private target directories:
 
@@ -70,10 +70,13 @@ python -m tool stage-evidence runs/<day>/<run-id> runs/staged/<run-id>
 ```
 
 Choose a new output directory. Each `<type>/<target>/` directory contains one JSON file
-per applicable check and can serve as a complyctl target's `input_path`. The command
-checks the file inventory against `results.json` and validates the staged JSON using each
-check's collector contract and CUE schema. Partial runs, errored targets, and missing,
-unexpected, or invalid evidence stop staging before the output is published.
+per applicable check. The command checks the file inventory against `results.json`
+and validates the staged JSON using each check's collector contract and CUE schema.
+Partial runs, errored targets, and missing, unexpected, or invalid evidence stop
+staging before the output is published.
+
+`make run` evaluates evidence with Conftest. The staging command prepares inputs
+for a future complyctl integration.
 
 ## Add a check
 
