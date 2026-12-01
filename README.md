@@ -25,6 +25,15 @@ Each check's `check.yaml` names its requirements and explains how the check supp
 | `out/sdr.json` and `out/sdr.html` | Machine-readable and human-readable versions of the same SDR. The builder combines check results with team explanations and coverage gaps for KSIs and applicable FedRAMP rules. | Shared through the trust center stub |
 | `out/metrics.json` | Daily KSI history, including days when checks did not run, plus summaries for the past 30 and 365 days. | Shared through the trust center stub |
 
+`make run` validates collector JSON against the collector contract and CUE schema,
+then evaluates it with Conftest. Evidence is grouped by target, with target names
+percent-encoded in paths. The runner records errors in `results.json` and stores
+their diagnostics under `logs/`.
+
+The target directories prepare inputs for a future complyctl integration. Before
+scanning a directory, use the run's results and selected check scope to verify
+that evidence exists for each check the scan will evaluate.
+
 ## Layout
 
 ```text
@@ -60,18 +69,6 @@ make push
 ```
 
 The default environment is `integration`. Use `ENV=stage` to select stage, `CHECK=merges-approved` for one check, or `DATE=YYYY-MM-DD` to select the UTC event day. State checks observe the present. The SDR uses the most recently started run, including a partial run. An omitted check shows as not run. Use `python -m tool sync --check` for a read-only upstream comparison.
-
-## Evidence layout
-
-`make run` validates each collector's JSON against the collector contract and CUE
-schema, evaluates it with Conftest, and writes it under
-`evidence/<type>/<target>/<check>.json` in the completed run. Target names are
-percent-encoded for paths. If a target errors, its result and diagnostics go to
-`results.json` and `logs/`.
-
-Grouping files by target prepares the inputs for a future complyctl integration.
-Use the run's results and selected check scope to determine which checks have
-evidence before scanning a target directory.
 
 ## Add a check
 
