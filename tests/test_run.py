@@ -27,12 +27,16 @@ if name == "unreadable":
     for i in range(30): print("error line", i, file=sys.stderr)
     sys.exit(1)
 if name == "slow": time.sleep(5)
+if name == "missing": sys.exit(0)
 with open(os.environ["RSC_OUT"], "w") as f:
     if name == "invalid": f.write("["); sys.exit(0)
-    json.dump(dict(check=os.environ["RSC_CHECK"], target=name, collected_at="2026-01-02T02:00:00Z"), f)
+    target = "wrong" if name == "mismatch" else name
+    collected_at = "2026-01-02T02:00:00Z"
+    value = "invalid" if name == "bad-schema" else 1
+    json.dump(dict(check=os.environ["RSC_CHECK"], target=target, collected_at=collected_at, value=value), f)
 """)
             collector.chmod(0o755)
-            (folder / "schema.cue").write_text("check: string\ntarget: string\ncollected_at: string\n")
+            (folder / "schema.cue").write_text("check: string\ntarget: string\ncollected_at: string\nvalue: int\n")
             (folder / "policy.rego").write_text("""package checks.example
 import rego.v1
 deny contains "bad [rule: problem]" if input.target == "bad"
@@ -43,7 +47,7 @@ deny contains "bad [rule: new]" if input.target == "undeclared"
                 "problem": {"kind": "violation"}, "missing": {"kind": "incomplete"}},
                 **{"timeout-minutes": 0.025})
             selected = {"example": check, "empty": {**check, "id": "empty", "targets": "clusters"}}
-            names = ["unreadable", "invalid", "slow", "bad", "unknown", "undeclared", "org/example"]
+            names = ["unreadable", "invalid", "slow", "missing", "mismatch", "bad-schema", "bad", "unknown", "undeclared", "org/example"]
             with patch.dict(os.environ, RSC_DATE="inherited"), contextlib.redirect_stdout(io.StringIO()):
                 dest = run.run(root, {"name": "fixture", "repos": names}, selected, "2026-01-01")
             record = json.loads((dest / "results.json").read_text())
@@ -51,9 +55,13 @@ deny contains "bad [rule: new]" if input.target == "undeclared"
             self.assertEqual(example["result"], "fail")
             self.assertEqual(record["checks"]["empty"]["result"], "error")
             self.assertEqual([example["targets"][t]["result"] for t in names],
-                             ["error", "error", "error", "fail", "incomplete", "fail", "pass"])
+                             ["error", "error", "error", "error", "error", "error", "fail", "incomplete", "fail", "pass"])
             self.assertEqual(len((dest / "logs/example/unreadable.log").read_text().splitlines()), 20)
             self.assertIn("timed out", example["targets"]["slow"]["error"])
-            self.assertTrue((dest / "evidence/example/org%2Fexample.json").exists())
+            self.assertEqual(
+                {str(path.relative_to(dest / "evidence")) for path in (dest / "evidence").rglob("*.json")},
+                {f"repos/{slug}/example.json" for slug in ("org%2Fexample", "bad", "unknown", "undeclared")},
+            )
+            self.assertTrue((dest / "logs/example/bad-schema.json").is_file())
             self.assertFalse(list((root / "runs").glob(".tmp-*")))
             self.assertIn("bad [rule: problem]", (dest / "findings.md").read_text())
