@@ -46,8 +46,8 @@ class Record(unittest.TestCase):
     def test_what_the_set_does_not_cover_is_stated(self):
         self.assertGreaterEqual(len(ENTRY["does-not-cover"]), 3)
 
-    def test_the_version_is_pinned_once_and_the_readme_says_the_same(self):
+    def test_the_version_is_pinned_once_and_install_says_the_same(self):
         version = DOC["prowler-version"]
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
-        self.assertIn(f"prowler=={version}", (ROOT / "README.md").read_text())
+        self.assertIn(f"prowler=={version}", (ROOT / "INSTALL.md").read_text())
         self.assertEqual(pf.load_checks(CHECK, Path(__file__).with_name("prowler.yaml"))[0], version)

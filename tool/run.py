@@ -39,6 +39,18 @@ def collect(folder, target, env, timeout, stderr):
             raise ValueError(f"collector exited {rc}")
 
 
+def validate_evidence(schema, path, check, target, date):
+    doc = json.loads(path.read_text())
+    if (not isinstance(doc, dict) or doc.get("check") != check["id"] or doc.get("target") != target
+            or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(doc.get("collected_at")))
+            or check["kind"] == "event" and doc.get("covers_date") != date):
+        raise ValueError("evidence does not match the collector contract")
+    datetime.strptime(doc["collected_at"], "%Y-%m-%dT%H:%M:%SZ")
+    vet = subprocess.run(["cue", "vet", "-c", schema, path], capture_output=True, text=True, timeout=60)
+    if vet.returncode:
+        raise ValueError("evidence schema: " + vet.stderr.strip())
+
+
 def target_result(root, tmp, check, target, env_name, date):
     key, name = check["id"], target["name"]
     filename = quote(name, safe="")
@@ -55,16 +67,7 @@ def target_result(root, tmp, check, target, env_name, date):
     with tempfile.TemporaryFile(mode="w+", errors="replace") as stderr:
         try:
             collect(folder, name, env, check.get("timeout-minutes", 30) * 60, stderr)
-            doc = json.loads(evidence.read_text())
-            if (not isinstance(doc, dict) or doc.get("check") != key or doc.get("target") != name
-                    or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(doc.get("collected_at")))
-                    or check["kind"] == "event" and doc.get("covers_date") != date):
-                raise ValueError("evidence does not match the collector contract")
-            datetime.strptime(doc["collected_at"], "%Y-%m-%dT%H:%M:%SZ")
-            vet = subprocess.run(["cue", "vet", "-c", folder / "schema.cue", evidence],
-                                 capture_output=True, text=True, timeout=60)
-            if vet.returncode:
-                raise ValueError("evidence schema: " + vet.stderr.strip())
+            validate_evidence(folder / "schema.cue", evidence, check, name, date)
             denials = evaluate(folder, evidence, check)
             kinds = {item["kind"] for item in denials}
             result = "fail" if "violation" in kinds else "incomplete" if denials else "pass"

@@ -16,6 +16,15 @@ For local setup, see [INSTALL.md](INSTALL.md). To document a KSI or FedRAMP rule
 
 Each check's `check.yaml` names its requirements and explains how the check supports each one.
 
+## What we generate today
+
+| Artifact | What it contains | Where it goes today |
+|---|---|---|
+| `evidence/<check>/<target>.json` | Normalized observations for one target, with its identity and collection time. For a merge review, these include PR approvals and required status checks. | Private run |
+| `results.json` and `findings.md` | Verdicts per target and per check (`pass`, `fail`, `incomplete`, or `error`), plus findings that explain policy denials and collection errors. | Private run, with diagnostic logs when applicable |
+| `out/sdr.json` and `out/sdr.html` | Machine-readable and human-readable versions of the same SDR. The builder combines check results with team explanations and coverage gaps for KSIs and applicable FedRAMP rules. | Shared through the trust center stub |
+| `out/metrics.json` | Daily KSI history, including days when checks did not run, plus summaries for the past 30 and 365 days. | Shared through the trust center stub |
+
 ## Layout
 
 ```text
@@ -51,6 +60,20 @@ make push
 ```
 
 The default environment is `integration`. Use `ENV=stage` to select stage, `CHECK=merges-approved` for one check, or `DATE=YYYY-MM-DD` to select the UTC event day. State checks observe the present. The SDR uses the most recently started run, including a partial run. An omitted check shows as not run. Use `python -m tool sync --check` for a read-only upstream comparison.
+
+## Stage evidence for complyctl
+
+Stage a completed full run into private target directories:
+
+```sh
+python -m tool stage-evidence runs/<day>/<run-id> runs/staged/<run-id>
+```
+
+Choose a new output directory. Each `<type>/<target>/` directory contains one JSON file
+per applicable check and can serve as a complyctl target's `input_path`. The command
+checks the file inventory against `results.json` and validates the staged JSON using each
+check's collector contract and CUE schema. Partial runs, errored targets, and missing,
+unexpected, or invalid evidence stop staging before the output is published.
 
 ## Add a check
 
