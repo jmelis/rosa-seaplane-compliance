@@ -54,21 +54,29 @@ def validate_evidence(schema, path, check, target, date):
 def target_result(root, tmp, check, target, env_name, date):
     key, name = check["id"], target["name"]
     filename = quote(name, safe="")
-    evidence = tmp / "evidence" / key / (filename + ".json")
-    evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence = tmp / "evidence" / check["targets"] / filename / (key + ".json")
     folder = root / "checks" / key
     env = dict(os.environ, RSC_ROOT=str(root), RSC_CHECK=key, RSC_TARGET=name,
-               RSC_ENV=env_name, RSC_OUT=str(evidence))
+               RSC_ENV=env_name)
     env.pop("RSC_DATE", None)
     if check["kind"] == "event":
         env["RSC_DATE"] = date
     if target["account"]:
         env.update(AWS_PROFILE=f"rsc-{target['account']}-ro", RSC_ACCOUNT=target["account"])
-    with tempfile.TemporaryFile(mode="w+", errors="replace") as stderr:
+    with (tempfile.TemporaryDirectory(dir=tmp) as scratch,
+          tempfile.TemporaryFile(mode="w+", errors="replace") as stderr):
+        collected = Path(scratch) / (key + ".json")
+        env["RSC_OUT"] = str(collected)
         try:
             collect(folder, name, env, check.get("timeout-minutes", 30) * 60, stderr)
-            validate_evidence(folder / "schema.cue", evidence, check, name, date)
-            denials = evaluate(folder, evidence, check)
+            if collected.is_symlink() or not collected.is_file():
+                raise ValueError("collector did not produce a regular evidence file")
+            validate_evidence(folder / "schema.cue", collected, check, name, date)
+            denials = evaluate(folder, collected, check)
+            evidence.parent.mkdir(parents=True, exist_ok=True)
+            if evidence.exists():
+                raise ValueError("evidence path already exists for a different target")
+            collected.rename(evidence)
             kinds = {item["kind"] for item in denials}
             result = "fail" if "violation" in kinds else "incomplete" if denials else "pass"
             return {"result": result, "denials": denials}
@@ -83,9 +91,9 @@ def target_result(root, tmp, check, target, env_name, date):
             log.write_text("\n".join(lines or str(error).splitlines()[-20:]) + "\n")
             if "Kerberos authentication failed" in "\n".join(lines):
                 reason = "Kerberos authentication failed. Run kinit and retry."
-            # An interrupted collector can leave a partial document.
-            if evidence.exists() and not _valid_json(evidence):
-                evidence.unlink()
+            # Keep parseable collector output with the diagnostics for errored targets.
+            if collected.is_file() and not collected.is_symlink() and _valid_json(collected):
+                collected.rename(log.with_suffix(".json"))
             return {"result": "error", "error": " ".join(reason.splitlines())[:500]}
 
 

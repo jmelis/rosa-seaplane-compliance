@@ -1,4 +1,4 @@
-"""Command line for repository jobs."""
+"""Command line for the five repository jobs."""
 import argparse
 import sys
 from importlib import import_module
@@ -6,7 +6,7 @@ from importlib import import_module
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m tool")
-    commands = {"sync", "test", "run", "sdr", "push", "aws-role", "check-consistency", "stage-evidence"}
+    commands = {"sync", "test", "run", "sdr", "push", "aws-role", "check-consistency"}
     parser.add_argument("command", choices=sorted(commands))
     command = parser.parse_args(sys.argv[1:2]).command
     del sys.argv[1]
@@ -15,12 +15,7 @@ def main():
         load()
         sources()
         return
-    modules = {
-        "aws-role": "tool.aws_role",
-        "push": "trustcenter.stub",
-        "stage-evidence": "tool.stage_evidence",
-    }
-    module = modules.get(command, "tool." + command)
+    module = {"aws-role": "tool.aws_role", "push": "trustcenter.stub"}.get(command, "tool." + command)
     return import_module(module).main()
 
 

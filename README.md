@@ -11,7 +11,7 @@ For local setup, see [INSTALL.md](INSTALL.md). To document a KSI or FedRAMP rule
 | Requirement | A FedRAMP key security indicator (KSI) or rule | `fedramp/` |
 | SDR entry | The generated record for one KSI or applicable rule, combining the team's explanation with any linked check results | `out/sdr.json` |
 | Check | A collector, policy and tests for one question | `checks/<id>/` |
-| Evidence | Facts from one target in one run | `runs/<day>/<run-id>/evidence/<check>/` |
+| Evidence | Facts from one target in one run | `runs/<day>/<run-id>/evidence/<type>/<target>/` |
 | Result | Pass, fail, incomplete or error for a check and target | The run's `results.json` |
 
 Each check's `check.yaml` names its requirements and explains how the check supports each one.
@@ -20,7 +20,7 @@ Each check's `check.yaml` names its requirements and explains how the check supp
 
 | Artifact | What it contains | Where it goes today |
 |---|---|---|
-| `evidence/<check>/<target>.json` | Normalized observations for one target, with its identity and collection time. For a merge review, these include PR approvals and required status checks. | Private run |
+| `evidence/<type>/<target>/<check>.json` | Normalized observations for one target, with its identity and collection time. For a merge review, these include PR approvals and required status checks. | Private run |
 | `results.json` and `findings.md` | Verdicts per target and per check (`pass`, `fail`, `incomplete`, or `error`), plus findings that explain policy denials and collection errors. | Private run, with diagnostic logs when applicable |
 | `out/sdr.json` and `out/sdr.html` | Machine-readable and human-readable versions of the same SDR. The builder combines check results with team explanations and coverage gaps for KSIs and applicable FedRAMP rules. | Shared through the trust center stub |
 | `out/metrics.json` | Daily KSI history, including days when checks did not run, plus summaries for the past 30 and 365 days. | Shared through the trust center stub |
@@ -61,22 +61,17 @@ make push
 
 The default environment is `integration`. Use `ENV=stage` to select stage, `CHECK=merges-approved` for one check, or `DATE=YYYY-MM-DD` to select the UTC event day. State checks observe the present. The SDR uses the most recently started run, including a partial run. An omitted check shows as not run. Use `python -m tool sync --check` for a read-only upstream comparison.
 
-## Stage evidence by target
+## Evidence layout
 
-Stage a completed full run into private target directories:
+`make run` validates each collector's JSON against the collector contract and CUE
+schema, evaluates it with Conftest, and writes it under
+`evidence/<type>/<target>/<check>.json` in the completed run. Target names are
+percent-encoded for paths. If a target errors, its result and diagnostics go to
+`results.json` and `logs/`.
 
-```sh
-python -m tool stage-evidence runs/<day>/<run-id> runs/staged/<run-id>
-```
-
-Choose a new output directory. Each `<type>/<target>/` directory contains one JSON file
-per applicable check. The command checks the file inventory against `results.json`
-and validates the staged JSON using each check's collector contract and CUE schema.
-Partial runs, errored targets, and missing, unexpected, or invalid evidence stop
-staging before the output is published.
-
-`make run` evaluates evidence with Conftest. The staging command prepares inputs
-for a future complyctl integration.
+Grouping files by target prepares the inputs for a future complyctl integration.
+Use the run's results and selected check scope to determine which checks have
+evidence before scanning a target directory.
 
 ## Add a check
 

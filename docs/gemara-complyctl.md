@@ -77,7 +77,7 @@ A `make gemara` target in the adapter runs generate, validate, publish and scan.
    files** (`applies if input.check == "<id>"`). complyctl's OPA provider evaluates every policy against
    every file in its input folder; without this guard a missing evidence file would look like a pass.
    `make test` checks it by running every policy against every passing fixture and testing each failing fixture in its own namespace.
-3. **Evidence is one JSON per target, in one folder per check.**
+3. **Evidence is one JSON per check in each target's folder under `evidence/<type>/<target>/`.**
 4. **Check titles and Rego stay certification-neutral.** FedRAMP IDs appear only in `requirements` and in `sdr/`.
 
 ## Step by step
