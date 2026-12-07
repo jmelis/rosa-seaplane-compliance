@@ -85,4 +85,4 @@ This repository is public. Keep credentials, account IDs, personal logins, inter
 
 ## Known gaps
 
-The production environment for the submission does not exist yet. The read-only role was created manually in integration and is absent in stage. Daily runs are manual. Run folders provide history and missed days stay visible. The trust center is a local stub. See the [KSI backlog](docs/ksi-backlog.md) and the [parked Gemara and complyctl adapter](docs/gemara-complyctl.md).
+The production environment for the submission does not exist yet. The read-only role was created manually in integration and is absent in stage. Daily runs are manual. Run folders provide history and missed days stay visible. The trust center is a local stub. See the [KSI check plan](docs/ksi-check-plan.md) and the [parked Gemara and complyctl adapter](docs/gemara-complyctl.md).
