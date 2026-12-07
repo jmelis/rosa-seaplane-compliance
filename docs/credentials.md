@@ -28,6 +28,22 @@ python -m tool aws-role verify --env stage
 
 Use `--account <logical-name>` for a single account. Removal is a separate manual command, `python -m tool aws-role delete --env stage --yes`. Regular collection never runs either write command.
 
+### Logs Insights
+
+Each account's `log-query-groups` in the environment YAML lists the exact groups its role can query
+in each region. After applying the updated role in integration, `aws-role verify` runs a five-minute
+count query against each configured group and simulates denial for an unlisted group. The regional
+and `management-mc01` accounts own the declared integration groups. EKS query permissions are at
+log-group scope. A check that needs only audit events filters for the audit streams.
+
+```bash
+python -m tool aws-role plan --env integration --account regional
+python -m tool aws-role apply --env integration --account regional --yes
+python -m tool aws-role verify --env integration --account regional
+```
+
+Repeat for `management-mc01` to verify its EKS group.
+
 ## Local trust center
 
 `make push` needs local filesystem access. Set `TRUSTCENTER_DIR` to change the storage directory. Restrict access to its private side. If shared artifacts have a published address, set `TRUSTCENTER_BASE_URI` before running `make sdr` to include links to them.

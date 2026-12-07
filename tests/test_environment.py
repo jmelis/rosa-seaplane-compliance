@@ -25,6 +25,17 @@ class Environments(unittest.TestCase):
     def test_account_names_are_logical_names_only(self):
         self.assertEqual(environment.account_names("integration", {}), ["central", "regional", "management-mc01"])
 
+    def test_log_query_groups_are_assigned_to_their_own_accounts(self):
+        for name in ("integration", "stage"):
+            groups = {a["name"]: a["log_query_groups"] for a in environment.load(name, {})["accounts"]}
+            self.assertEqual(groups["central"], {})
+            self.assertEqual(groups["regional"], {"us-east-1": [
+                "/aws/eks/regional/cluster", "/aws/api-gateway/regional/prod/access",
+                "/aws/api-gateway/regional-rhobs/prod/access"]})
+            self.assertEqual(groups["management-mc01"], {"us-east-1": ["/aws/eks/mc01/cluster"]})
+            if name == "stage":
+                self.assertEqual(groups["management-mc02"], {})
+
     def test_accounts_flag_prints_names_one_per_line(self):
         import subprocess
         out = subprocess.run([sys.executable, str(ROOT / "tool/environment.py"), "--accounts", "stage"],
@@ -86,6 +97,12 @@ class DeploymentBlock(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             (Path(t) / "demo.yaml").write_text(text)
             return environment.load("demo", {}, Path(t))
+
+    def test_invalid_log_query_groups_are_rejected(self):
+        for scope in ("{us-east-1: ['*']}", "{us-east-1: ['arn:aws:logs:example']}",
+                      "{us-west-2: [/aws/eks/regional/cluster]}", "{us-east-1: [/group, /group]}"):
+            with self.subTest(scope=scope), self.assertRaises(environment.EnvironmentError_):
+                self.load(BASE + f"    log-query-groups: {scope}\n")
 
     def test_shipped_environments_name_their_pipelines_and_the_lag(self):
         for name in ("integration", "stage"):

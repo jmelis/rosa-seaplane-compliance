@@ -60,3 +60,11 @@ actions:
     needed-by: changes-deployed (is an execution in progress)
   - action: codepipeline:ListActionExecutions
     needed-by: changes-deployed (read the applied-commit output variable of the Apply step)
+
+# These actions are granted only on the exact log groups listed for each account
+# and region in the environment definition.
+log-query-actions:
+  - action: logs:StartQuery
+    needed-by: cluster-direct-writes, cluster-audit-security-events, gateway-request-authentication
+  - action: logs:GetQueryResults
+    needed-by: cluster-direct-writes, cluster-audit-security-events, gateway-request-authentication

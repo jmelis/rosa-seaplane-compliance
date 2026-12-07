@@ -3,6 +3,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tool"))
@@ -59,6 +61,16 @@ class Definition(unittest.TestCase):
             with self.assertRaises(r.DefinitionError, msg=act):
                 load(GOOD.replace("iam:GetCredentialReport", act))
 
+    def test_log_query_actions_cannot_be_granted_without_resource_scope(self):
+        for action in ("logs:StartQuery", "logs:GetQueryResults", "logs:Get*", "logs:gEtQueryResults"):
+            with self.subTest(action=action), self.assertRaisesRegex(r.DefinitionError, "configured log groups"):
+                load(GOOD.replace("iam:GetCredentialReport", action))
+
+    def test_scoped_query_actions_are_limited_to_the_two_read_operations(self):
+        for action in ("logs:StopQuery", "logs:PutLogEvents", "logs:*"):
+            with self.subTest(action=action), self.assertRaisesRegex(r.DefinitionError, "supported query action"):
+                load(GOOD + f"log-query-actions:\n  - action: {action}\n    needed-by: a check\n")
+
     def test_every_permission_must_say_why(self):
         with self.assertRaises(r.DefinitionError):
             load(GOOD.replace("    needed-by: a check\n", ""))
@@ -88,6 +100,21 @@ class Policies(unittest.TestCase):
         self.assertEqual(stmt["Effect"], "Allow")
         self.assertEqual(stmt["Action"], sorted(a["action"] for a in d["actions"]))
 
+    def test_log_query_statement_lists_exact_group_arns_in_the_target_account(self):
+        definition = r.load_definition()
+        groups = {"us-east-1": ["/aws/eks/regional/cluster"], "us-west-2": ["/api/access"]}
+        wildcard, scoped = r.inline_policy(definition, FAKE_ID, groups)["Statement"]
+        self.assertEqual(wildcard["Resource"], "*")
+        self.assertTrue(set(wildcard["Action"]).isdisjoint(r.LOG_QUERY_ACTIONS))
+        self.assertEqual(set(scoped["Action"]), r.LOG_QUERY_ACTIONS)
+        first = f"arn:aws:logs:us-east-1:{FAKE_ID}:log-group:/aws/eks/regional/cluster"
+        second = f"arn:aws:logs:us-west-2:{FAKE_ID}:log-group:/api/access"
+        self.assertEqual(scoped["Resource"], [first, f"{first}:*", second, f"{second}:*"])
+
+    def test_accounts_without_query_groups_do_not_receive_query_policy(self):
+        policy = r.inline_policy(r.load_definition(), FAKE_ID, {})
+        self.assertEqual([stmt["Sid"] for stmt in policy["Statement"]], ["ExplicitReadOnly"])
+
     def test_mask_hides_ids(self):
         self.assertEqual(r.mask(f"arn:aws:iam::{FAKE_ID}:role/x"), "arn:aws:iam::<ID>:role/x")
 
@@ -115,6 +142,37 @@ class Safety(unittest.TestCase):
                 with self.assertRaises(SystemExit) as cm:
                     r.main()
                 self.assertIn("unknown account", str(cm.exception))
+
+
+class LogQueryVerification(unittest.TestCase):
+    def setUp(self):
+        self.args = SimpleNamespace(profile="admin", ro_profile="reader",
+                                    log_query_groups={"us-east-1": ["/approved/first", "/approved/second"]})
+        self.role_arn = f"arn:aws:iam::{FAKE_ID}:role/query"
+        self.outside = r.log_group_arns(FAKE_ID, "us-east-1", "rsc-unlisted-query-probe")
+
+    def simulation(self, decision):
+        return json.dumps({"EvaluationResults": [
+            {"EvalActionName": action, "EvalResourceName": resource, "EvalDecision": decision}
+            for action in r.LOG_QUERY_ACTIONS for resource in self.outside]})
+
+    def test_verifies_the_outside_group_and_queries_every_approved_group(self):
+        with mock.patch.object(r, "aws", return_value=self.simulation("implicitDeny")) as simulate, \
+                mock.patch.object(r.logs_insights, "query") as query:
+            r.verify_log_queries(self.args, FAKE_ID, self.role_arn)
+        self.assertEqual(simulate.call_args.args[-2:], tuple(self.outside))
+        self.assertEqual([call.kwargs["log_group"] for call in query.call_args_list], self.args.log_query_groups["us-east-1"])
+        for call in query.call_args_list:
+            self.assertEqual(call.args[0].profile, "reader")
+            self.assertEqual(call.kwargs["expression"], "stats count(*) as events")
+            self.assertTrue(call.kwargs["aggregate"])
+
+    def test_refuses_a_role_that_can_query_outside_the_scope(self):
+        with mock.patch.object(r, "aws", return_value=self.simulation("allowed")), \
+                mock.patch.object(r.logs_insights, "query") as query:
+            with self.assertRaisesRegex(r.DefinitionError, "outside the allowed log groups"):
+                r.verify_log_queries(self.args, FAKE_ID, self.role_arn)
+        query.assert_not_called()
 
 
 if __name__ == "__main__":

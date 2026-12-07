@@ -36,7 +36,7 @@ def available(env_dir: Path = ENV_DIR) -> list:
 
 
 def load(name: str = None, environ: dict = None, env_dir: Path = ENV_DIR) -> dict:
-    """{name, regions, snapshot, saml_role, accounts: [{name, snapshot_path}]}."""
+    """Load account snapshot paths, regional log-query groups and deployment settings."""
     environ = os.environ if environ is None else environ
     name = name or environ.get("RSC_ENV") or DEFAULT_ENV
     path = env_dir / f"{name}.yaml"
@@ -50,14 +50,32 @@ def load(name: str = None, environ: dict = None, env_dir: Path = ENV_DIR) -> dic
             raise EnvironmentError_(f"{path.name}: missing {key}")
     if not re.fullmatch(r"[a-z0-9-]+", str(doc["snapshot"])):
         raise EnvironmentError_(f"{path.name}: bad snapshot name")
+    regions = list(doc.get("regions") or [])
     accounts = []
     for account, spec in doc["accounts"].items():
         if not re.fullmatch(r"[a-z0-9-]+", account) or not (spec or {}).get("snapshot-path"):
             raise EnvironmentError_(f"{path.name}: account {account!r} needs a name and a snapshot-path")
-        accounts.append({"name": account, "snapshot_path": spec["snapshot-path"]})
-    return {"name": name, "repos": list(doc.get("repos") or []), "regions": list(doc.get("regions") or []), "snapshot": doc["snapshot"],
+        query_groups = _log_query_groups(spec.get("log-query-groups", {}), regions, path.name, account)
+        accounts.append({"name": account, "snapshot_path": spec["snapshot-path"], "log_query_groups": query_groups})
+    return {"name": name, "repos": list(doc.get("repos") or []), "regions": regions, "snapshot": doc["snapshot"],
             "saml_role": doc["saml-role"], "accounts": accounts,
             "deployment": _deployment(doc.get("deployment"), [a["name"] for a in accounts], path.name)}
+
+
+def _log_query_groups(groups, regions, filename, account):
+    label = f"{filename}: {account}.log-query-groups"
+    if not isinstance(groups, dict):
+        raise EnvironmentError_(f"{label} must map regions to log-group names")
+    for region, names in groups.items():
+        if not isinstance(region, str) or region not in regions or not re.fullmatch(r"[a-z]{2}(?:-[a-z]+)+-[0-9]+", region):
+            raise EnvironmentError_(f"{label} names an invalid or undeclared region")
+        if not isinstance(names, list) or not names or any(
+                not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9./_#-]{1,512}", name)
+                for name in names):
+            raise EnvironmentError_(f"{label}.{region} must list exact log-group names")
+        if len(set(names)) != len(names):
+            raise EnvironmentError_(f"{label}.{region} lists a log group twice")
+    return groups
 
 
 def _deployment(block, account_names: list, filename: str):

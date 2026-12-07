@@ -11,11 +11,16 @@ The [event window](../lib/day_window.py) includes the start of the selected UTC 
 | AWS IAM | [iam.py](../collectors/aws/iam.py) | Credential reports, users’ access keys, root key presence and last-use records |
 | AWS CloudTrail | [cloudtrail.py](../collectors/aws/cloudtrail.py) | Regional event samples for a key or the root user, with counts and search coverage |
 | AWS CodePipeline | [codepipeline.py](../collectors/aws/codepipeline.py) | Pipeline executions and applied revisions |
+| AWS CloudWatch Logs Insights | [logs_insights.py](../collectors/aws/logs_insights.py) | Completed query rows and scan statistics for one approved log group and time window |
 | GitHub and Prow | [commits.py](../collectors/github/commits.py), [repository.sh](../collectors/github/repository.sh), [prow_tide_gate.py](../collectors/github/prow_tide_gate.py) | Merged commits, ancestry comparisons, PR reviews, required statuses, branch protection and Tide configuration |
 | Prometheus through AWS API Gateway | [prometheus.py](../collectors/prometheus.py), [gateway.py](../collectors/aws/gateway.py), [sigv4.py](../collectors/aws/sigv4.py) | Instant and range query results from the regional metrics gateway |
 | Prowler | [prowler.py](../collectors/prowler.py) | Findings from the pinned scanner and selected checks in [prowler.yaml](../checks/change-logging/prowler.yaml) |
 
 Each source reader can be called independently of a check. For a single-source example, [no-long-term-keys/collect](../checks/no-long-term-keys/collect) reads an IAM credential report, takes its normalized list of principals, and adds the target and collection timestamps.
+
+Logs Insights queries select their own evidence fields or aggregate counts. Use `aggregate=True` for
+aggregation queries and split busy windows when the service caps event rows. A completed query can
+return zero rows. The caller must establish log delivery and window coverage before judging the result.
 
 For a check that combines sources, [long-term-key-use/collect](../checks/long-term-key-use/collect) selects the account, regions, and event window. Its [evidence builder](../checks/long-term-key-use/iam_key_usage.py) joins IAM’s key inventory and last-use records to CloudTrail events. A failed regional lookup is recorded as incomplete coverage. The [Rego policy](../checks/long-term-key-use/policy.rego) evaluates the resulting evidence.
 
