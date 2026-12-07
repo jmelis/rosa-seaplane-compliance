@@ -51,7 +51,7 @@ actions:
   - action: iam:GetAccessKeyLastUsed
     needed-by: long-term-key-use (cross-check each key's last use against the audit log)
   - action: iam:GetAccountSummary
-    needed-by: long-term-key-use (does the root user have any access key)
+    needed-by: long-term-key-use (root key presence), no-long-term-keys (root password and key presence)
   - action: codepipeline:ListPipelineExecutions
     needed-by: changes-deployed (did the latest pipeline execution succeed)
   - action: codepipeline:GetPipelineExecution
