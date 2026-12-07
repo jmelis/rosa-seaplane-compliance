@@ -45,7 +45,6 @@ coverage is verified across the boundary. Defer that evidence if coverage is una
 The initial in-cluster sources are the read-only snapshot, EKS audit events from Pod Security Admission
 and ValidatingAdmissionPolicy, and agentless GuardDuty EKS audit monitoring. Inspector covers supported
 nodes and ECR images. Signature, provenance and SBOM checks cover running images across registries.
-See the [RHACS evaluation](rhacs-evaluation.md) for the separate product decision.
 
 ## Decisions for implementation
 
