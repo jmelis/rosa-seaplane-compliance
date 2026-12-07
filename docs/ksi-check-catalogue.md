@@ -1,115 +1,1009 @@
 # KSI check catalogue
 
-Every check in the [KSI check plan](ksi-check-plan.md), grouped by build wave. "Used by" lists the KSIs whose
-check set includes it. "Today" is the expected result against today's code for checks from version 1 ("new" for
-checks added in version 2). For version 1 checks, **Revised** gives the version 2 changes.
+Each entry names the KSIs it supports, the evidence to collect, and the decision the check makes.
+See the [check plan](ksi-check-plan.md) for shared evidence rules and build order. The wave identifies
+when implementation starts. Some checks need a later evidence source to complete their coverage.
 
-All checks follow the plan's [rules](ksi-check-plan.md#rules-every-check-follows).
+HCP means hosted control plane. RPO is the maximum acceptable data loss measured in time. RTO is the
+maximum acceptable time to restore service. An approved register is a reviewed record of expected
+resources, policies or exceptions, managed as described in the check plan.
 
-## Wave 1: sources the runner reads today, plus the Logs Insights grant
+## Wave 1
 
-| Check | Used by | Source | What it verifies | Effort | Today |
-|---|---|---|---|---|---|
-| `apps-healthy` | CNA-EIS, SVC-ACM | Prometheus via gateway (argocd_app_info) | Existing timeline check. Add one field, autosync_enabled: an app with auto-sync off fails. No PromQL rewrite now. **Revised:** Expected apps from git and clusters from git plus eks:ListClusters; judge the full day; partially observed or missing apps are incomplete; rendered ApplicationSets must set prune and selfHeal. Corroboration only until ingest is restricted; removed from CMT-RMV. | S | unknown |
-| `audit-log-protection` | MLA-OSM, SVC-SIN | Prowler | Checks trail validation and KMS, log-group KMS and retention, a non-public trail bucket, no cross-account log sharing and no full-access CloudTrail policies. Add an Object Lock rule once a log-archive bucket exists. No visible trail is incomplete. **Revised:** A missing required trail fails. Add log-account rules: Object Lock in COMPLIANCE mode, bucket policy denying delete and policy change, KMS key in the log account, and SCPs denying StopLogging, DeleteTrail, PutEventSelectors, DeleteLogGroup and PutRetentionPolicy. | S | fails |
-| `automated-log-review-coverage` | MLA-LET, MLA-OSM, MLA-RVL | GuardDuty features, CloudWatch alarms, Thanos rules API, log inventory | Every audit-class source in the inventory names an automated reviewer (GuardDuty data source, alarm, or SIEM or log rule). Each must exist, be healthy with ActionsEnabled, not sit in INSUFFICIENT_DATA for more than N days, and route to a receiver whose subscribers are on a reviewed list. | M | new |
-| `boundary-scope-complete` | IAM-AAM, PIY-GIV | Account snapshot all_account_ids (Organizations OU listing later), ListPipelines, eks:ListClusters, enabled regions, GitHub org repo list | Each run compares declared accounts, pipelines, clusters, regions and repos with what these sources list. Anything undeclared fails, and each exclusion needs a written boundary reason and an owner. | S | new |
-| `certificate-renewal` | SVC-ASM, SVC-VCM | Prometheus via gateway (cert-manager, YACE ACM) | Fails when a cert-manager Certificate is not Ready or is over a day past its renewal time, or when the ACM API certificate has under 30 days left. Stale series are incomplete. **Revised:** Read ACM DescribeCertificate and RenewalSummary directly; read cert-manager status from the snapshot against a list rendered from git. Promote into SVC-ASM's set. | S | unknown |
-| `change-logging` | CMT-LMC, MLA-RVL | Prowler + SNS API | Existing Prowler list. Add a justified subset of metric-filter alarms: unauthorized calls, root use, sign-in without MFA, auth failures, IAM policy, SG and KMS changes. One sns:ListSubscriptionsByTopic read requires a confirmed subscriber on each alarm topic. **Revised:** Add DynamoDB data events on the kube-applier, authz and ZOA tables; a monitoring path per account with evaluation history; ActionsEnabled; subscribers only on a reviewed list; a scheduled test alarm confirmed by NumberOfNotificationsDelivered. Becomes supporting for MLA-RVL. | S | fails |
-| `changes-deployed` | CMT-LMC, CMT-RMV, CMT-VTD | CodePipeline API + GitHub API | Keep the failed, stuck and record-contradicts-status rules. Replace per-commit ancestry matching with one compare: files changed since the last applied SHA that match the pipeline's trigger paths, and are older than the allowed lag, fail. **Revised:** Expected trigger paths from the spec rendered at the merged SHA (GetPipeline differences fail); every applied revision maps to an approved merged commit; executions started by humans fail; each execution must export a passed post-deploy validation. Joins CMT-LMC's set. | M | unknown |
-| `cluster-access-entries` | CNA-DFP, CNA-MAT, IAM-ELP, IAM-JIT, IAM-SNU, SVC-ACM | AWS EKS API | Reads DescribeCluster, ListAccessEntries and ListAssociatedAccessPolicies (Pod Identity associations later). Fails on cluster-scope admin for a principal outside a reviewed allowlist file, or an auth mode that honors aws-auth. **Revised:** Add Pod Identity associations against a declared map in git; declare expected clusters per account (none where one is declared fails); read the allowlist from main with PR approval; publish the username mapping for audit-log queries. Add SVC-ACM and IAM-SNU. | S | fails |
-| `cluster-audit-security-events` | CNA-DFP, CNA-EIS, CNA-IBP, CNA-MAT, CNA-ULN, IAM-SNU, MLA-EVC | CloudWatch Logs Insights on the EKS audit log groups | A daily query per cluster. Fails on PSA or ValidatingAdmissionPolicy violations and denials not in the exception register, admitted privileged or host-access pods, escalating bindings, NetworkPolicy deletes or Services switched to LoadBalancer/NodePort outside the reviewed list, and requests authenticated with legacy Secret-based SA tokens or as system:anonymous beyond health endpoints. An hour without audit events makes the cluster incomplete; writers are identified by user.extra.arn. | M | new |
-| `cluster-direct-writes` | CMT-LMC, CMT-RMV, IAM-AAM, MLA-RVL, SVC-ACM, SVC-ASM | CloudWatch Logs Insights (EKS audit logs) | A daily query for create, update, patch and delete calls by users other than Argo CD, known controllers and kube-applier (e.g. bastion, ZOA break-glass, exec). Unexplained human writes fail. **Revised:** Grant in wave 1. Include exec, attach, portforward and ephemeral containers, HCP namespaces, RBAC and SA writes (IAM-AAM) and Secret writes by non-controllers (SVC-ASM). Scope kube-applier to HCP namespaces and listed kinds instead of excluding it. Identify writers by user.extra.arn; an hour without audit events or audit logging off is incomplete. | M | unknown |
-| `component-support-status` | CNA-IBP, SCR-MIT | git (Chart.lock, values, image pins) + EKS DescribeAddonVersions + reviewed vendor lifecycle file | Each Argo CD app's chart and app version, each EKS add-on and each base image must be inside its vendor's supported window. EOL or unsupported versions fail unless excepted. | M | new |
-| `compute-hardening` | CNA-DFP | Prowler | Checks IMDSv2 on instances and launch templates. ECS task definitions must have no privileged containers, host networking or shared namespaces, and must use a read-only root filesystem. A FAIL not on the exception list fails. **Revised:** Judge the task definitions that running services use and the running instances (Karpenter IMDS from EC2NodeClass); record the revision judged. | S | fails |
-| `data-protection-settings` | CNA-IBP, SVC-SIN, SVC-VCM | Prowler | One Prowler list, each ID defined once, covering: encryption at rest (S3, DynamoDB CMK, RDS, ElastiCache, EBS, EKS secrets, log groups, SNS); in transit (TLS listeners and ciphers, TLS-only bucket policies, RDS/ElastiCache transit, CloudFront HTTPS); API auth (REST authorizers, Lambda URLs); and data-store public access. **Revised:** Anchor each ID to an inventory read (missing result incomplete); add a FIPS-approved TLS policy allowlist for ALB, API Gateway domains and CloudFront, EBS default encryption, and direct rules where Prowler skips (Valkey, Aurora, API Gateway authorizationType). Name the VCM subset. | S | fails |
-| `data-removal-requests` | SVC-RUD | GitHub API (labelled issues) | Each data-removal issue must be closed within the agreed SLA by someone other than its opener, with a linked deletion record that covers backups when required. Shares the reader with periodic-reviews-recorded. **Revised:** Read the authoritative intake; a period with no request at all fails (the canary counts); each closure links its removal-request-completion result. | S | unknown |
-| `data-store-retention` | RPL-ABO, SVC-RUD | AWS RDS/DynamoDB/S3/Logs APIs + data-store register (GitHub) | For each store in the register, configured and achieved restore windows must meet its RPO and minimum retention, and copies must not outlive its maximum retention. A missing register, a missing store or a review older than 12 months is incomplete. **Revised:** Reconcile the register with live stores (an unlisted store fails); a missing or stale register fails; require off-account copies where the objective needs them; every copy (PITR, backups, snapshots, noncurrent versions, logs) within the removal-from-backup bound (SVC-RUD). Removed from CNA-OFA. | M | fails |
-| `dependency-updates` | SCR-MON, SVC-EIS | GitHub API (bot PRs) | Lists PRs from the bots in automation.yaml. Fails for a repo with manifests and no bot PR in 14 days, or with an update PR open longer than N days. **Revised:** Measure merged update PRs and the age of the oldest open one; read the bot list from main; add SVC-EIS. | S | fails |
-| `dos-protection-settings` | CNA-RNT, CNA-RVP | API Gateway stage and method settings, WAFv2, ELBv2, CloudFront, Shield | Every internet-facing REST stage, CloudFront distribution and ALB/NLB, HyperShift-created ones included, needs stage throttling, a WAF rate-based rule or Shield Advanced, or a reviewed exception. | S | new |
-| `eks-provider-insights` | CNA-IBP | AWS EKS API (insights, cluster versions) | Fails on an ERROR insight, or a WARNING older than N days, with no exception. Also fails when the cluster version or an add-on is outside standard support. **Revised:** Include MISCONFIGURATION insights; a WARNING older than 30 days fails; an insight refresh older than 48h is incomplete. | S | unknown |
-| `findings-resolved-in-time` | SVC-EIS | Compliance runner run history + exception register | Reads the stored daily results. A violation open past its severity limit without an unexpired approved exception fails, and so does a missed daily run of any check. It also records the opened-versus-closed trend. **Revised:** Read the per-environment run history; incomplete counts as open; removing a check or changing the register needs non-author approval; missed runs come from the dead-man's switch. | M | fails |
-| `gateway-request-authentication` | CNA-RVP, MLA-ALA, MLA-RVL, SVC-VCM | CloudWatch Logs Insights (API Gateway access logs) | A daily query over both REST API access-log groups. Every request that reached the backend must carry a caller ARN, and every unsigned or invalid request must have got a 4xx. **Revised:** Callers checked per route against declared roles; each declared MC writer must appear hourly; query status must be Complete and logged counts match CloudWatch Count. Add daily 429/403/5XX counts (RVP) and Loki reads by allowed principals (ALA). Grant moves to wave 1. | M | unknown |
-| `hosted-cluster-teardown-complete` | SVC-PRR, SVC-RUD | Prometheus via gateway (HCP recording rule, kube-state-metrics) | Over the day, three conditions must hold. hcp:lifecycle_deleting stays under the agreed bound. No PV sits in Released or Failed. No namespace stays Terminating for the whole window. **Revised:** Require recording-rule health and per-MC series coverage; a day with no teardown is not applicable; corroborate with EC2/ELBv2 (volumes or NLBs tagged to gone namespaces) and DeleteVolume events. | S | unknown |
-| `iac-policy-evaluation` | CNA-DFP, MLA-EVC, SVC-VCM, SVC-VRI | Static scan (conftest, checkov or trivy config) of Terraform and helm-template output per environment | Scans main HEAD of rosa-seaplane, rosa-seaplane-internal and the chart repos. Fails on HIGH misconfigurations, charts without runAsNonRoot, drop ALL, seccomp or read-only root, host access or wildcard RBAC, DSNs without sslmode=verify-full, in-cluster servers without TLS, and Terraform without committed provider lock hashes, unless excepted. Also required as a pre-merge context; counts once per KSI as intent. | M | new |
-| `iam-admin-policies` | CNA-DFP, IAM-ELP | Prowler | Checks attached and inline admin policies, privilege-escalation policies and permissive role assumption. Standing automation admin is allowed only as a reviewed exception with an expiry. **Revised:** Cross-check Prowler with ListEntitiesForPolicy on admin policies and inline Action '*'. Exceptions follow register rules. | S | fails |
-| `iam-principals-managed` | IAM-AAM, PIY-GIV | AWS IAM GetAccountAuthorizationDetails | Each user, group, role and policy must be service-linked, carry an existing IaC tag (ManagedBy, managed-by, managed-by-integration or the platform default_tags), or be on a short allowlist. **Revised:** Compare with the pipeline-exported IaC IAM list, not tags; use the CloudTrail creator for principals under 90 days. Add an inactive rule (unused 90 days, not reviewed) and fail when a CreateDate or policy UpdateDate in the window has no matching event. | M | fails |
-| `image-build-validation` | CMT-VTD | GitHub check-runs (Konflux on-push) on source commits of newly pinned images | For each image pin changed in rosa-seaplane in the window, the Konflux on-push run, Enterprise Contract included, on the source commit must have succeeded. | S | new |
-| `leftover-cloud-resources` | SVC-PRR | Prowler + EC2 DescribeVolumes | Prowler finds unassigned EIPs, dangling Route53 records, CloudFront origins pointing at missing buckets, and unused SGs, secrets and KMS keys. One EC2 rule adds unattached CSI volumes older than a grace period with no live HCP namespace. **Revised:** Run in the DNS-shard account and resolve record targets across accounts. Add per-cluster artifacts (OIDC key secrets, CSI volumes, router NLBs, DNS records) whose cluster is not live per the Platform API. Also run after each destroy execution. | S | unknown |
-| `log-access-principals` | IAM-ELP, MLA-ALA | AWS IAM + S3/Logs/KMS resource policies | For audit-class stores (the trail bucket and group, EKS audit groups, ZOA transcripts and their KMS keys), finds every principal that can read them. A principal outside the class allowlist fails. Uses IAM policy simulation if it is granted, otherwise policy parsing. **Revised:** Use Access Analyzer or simulation; a parse-only result is incomplete. Add the Loki bucket and gateway Loki routes, the ALB log bucket, ZOA tables and writers of audit groups; each store needs a sensitivity tag matching the inventory. | M | fails |
-| `log-delivery-current` | CMT-LMC, MLA-LET, MLA-OSM | CloudWatch Logs API + GitHub (inventory file) | Each log group or stream prefix in the inventory (e.g. kube-apiserver-audit, the CloudTrail group) must have events within its allowed silence. An unlisted group fails, and so does an inventory without a non-author-approved commit within the review period. **Revised:** Inventory entries name selector, event types, destination, max silence, monitor and review topic, with a baseline floor per account and cluster type. Read IncomingLogEvents over the whole day; add capture canaries (runner marker in the trail, its RHOBS requestId in the access log, lease updates in audit streams); add trail GetTrailStatus and subscription DeliveryErrors. Review record cites the inventory SHA. | M | fails |
-| `log-query-attribution` | MLA-ALA | CloudTrail LookupEvents (CloudWatch Logs reads) | Each of the day's StartQuery and other logged log reads must come from a principal allowed for the queried group's sensitivity class. A shared UI role reading audit-class groups fails. **Revised:** A daily canary read by the runner must appear or the day is incomplete; search every enabled region; read S3 data events from the trail log group; a read of audit-class data through a shared role fails. Confirm which read APIs CloudTrail logs. | M | fails |
-| `long-term-key-use` | IAM-APM, IAM-SNU | CloudTrail LookupEvents + IAM last-used | Simplify: IAM last-used in the window counts as use; drop the no-events, region-not-searched and capped root-scan rules; add a CreateAccessKey lookup. Add IAM-APM rules: a ConsoleLogin, GetSessionToken or GetFederationToken by root or an IAM user fails, and so does an AssumeRoleWithSAML from an unapproved SAML provider. **Revised:** Search every enabled region; keep a capped root scan incomplete; also read root password_last_used from the credential report. | M | fails |
-| `manual-cloud-changes` | CMT-LMC, CMT-RMV, IAM-AAM, MLA-RVL, SVC-ACM | CloudTrail LookupEvents | Classifies the day's writers by joining AssumeRole access keys: pipeline, declared automation, service-linked or other. Rule A: a write, SSM session or ECS exec by a human or undeclared principal with no recorded reason fails. Rule B: an IAM or EKS access-entry write by anything other than the pipeline or declared automation fails. **Revised:** Full-day scan per enabled region; each successful pipeline execution must show its writes (capture proof); truncation incomplete. Complete IAM and EKS identity write list (Tag*, UpdateAssumeRolePolicy, CreateLoginProfile, CreateAccessKey, access entries, Pod Identity). A reason counts only if it resolves to a ZOA audit row or approved ticket. Add the DNS-shard account. Promote into CMT-LMC's set. | M | fails |
-| `merge-gate-enforced` | CMT-VTD, MLA-EVC | GitHub API (branch protection + Prow/Tide config) | Existing check. Add two rules on the protection JSON it already stores: required_signatures enabled, and the repo's IaC evaluation contexts (terraform validate/test, helm lint, rendered-files) required in branch protection or Tide. **Revised:** Required checks must have an app_id; a reviewed per-repo list of test and IaC-scan contexts must be required; protection applies to admins; read rulesets (bypass actors fail); refuse RSC_* overrides. required_signatures becomes supporting only, not a SVC-VRI method. | S | unknown |
-| `merges-approved` | CMT-VTD, MLA-EVC, SCR-MIT, SVC-PRR | GitHub API (PRs, reviews, statuses) | Keep the required-check and non-author approval rules. Drop CMT-LMC and the never-approved 5-fact automation exemption. Path rule: PRs touching docs/sop/**, runbooks or the registry allowlist need a non-author approval. **Revised:** Required contexts must be created by the expected CI app; Prow approvals come from label events or comments not edited after merge; first-parent commits without a merged PR fail as direct pushes; a no-merge day is not applicable with a count. | S | fails |
-| `network-exposure` | CNA-MAT, CNA-RNT, CNA-ULN | Prowler | One Prowler list covering: public exposure (EKS endpoint, instances, Lambda URLs, APIs, internet-facing LBs); SG/NACL ingress and the default SG; subnet tiers; CNI policy enforcement; endpoint trust boundaries; WAF and desync. A FAIL not on the reviewed exception list fails the account. An ID with no resources is not applicable. **Revised:** Run in every enabled region and in-boundary account; Prowler errors, AccessDenied or a missing region make it incomplete, and each account must return its known inventory. Move the CNI enforcement read to vpc-traffic-rules. Entry points come from an expiring, non-author-approved exposure register. | S | fails |
-| `network-flow-review` | CNA-RNT, CNA-ULN, SVC-VCM | VPC flow logs via CloudWatch Logs Insights | A daily query per VPC. Fails on accepted inbound flows from outside the VPC to an ENI not in the exposure register, accepted flows between HCP slot CIDRs, flows between component subnets or ports missing from the flow register, and, once the egress plan is set, egress outside the allowlist. A VPC with no records in the window is incomplete. | M | new |
-| `no-long-term-keys` | IAM-APM, IAM-SNU | AWS IAM credential report | Existing key rule unchanged. New IAM-APM rules on the same report: an IAM user with a console password, or root without MFA, fails. One ListVirtualMFADevices call flags root MFA that is virtual only. **Revised:** Root passes only with no password and no keys; drop 'root MFA not virtual' as a pass condition; record the report's GeneratedTime. | S | fails |
-| `node-image-baseline` | CMT-RMV, CNA-DFP, CNA-EIS, CNA-MAT, IAM-SNU, SVC-ACM, SVC-VRI | EC2 DescribeInstances and launch templates, IAM node roles, AMI pinned in git | Every node in RC and MC accounts (Karpenter, node groups, HCP slots) must run the AMI pinned in the environment config, from a reviewed list of builds that enforce the sigstore pull policy, with IMDSv2 and hop limit 1, and be younger than expireAfter plus grace. Fails on user data that relaxes signature policy beyond reviewed repos, or a node role allowing SSM sessions without a reviewed exception. | S | new |
-| `periodic-reviews-recorded` | CNA-RVP, IAM-ELP, IAM-JIT, MLA-ALA, MLA-OSM, MLA-RVL, RPL-ABO, RPL-TRC, SCR-MIT, SVC-EIS | GitHub API (labelled issues/PRs) | Topics: DoS-protection effectiveness, security improvement, log review, recovery exercise with measured RTO/RPO, and recovery objectives. Each topic's newest record must fall within its cadence and be closed or approved by someone other than its opener. **Revised:** Move records to a non-public tracker with a machine-checked template; the closer must be a human in a named reviewer team, stateReason COMPLETED, no edits after close, and it links the period's check results. Add topics: access review (allowlist commits within 90 days), supply-chain review, log-platform review and log-access review. Log reviews are corroborated by the reviewer's own queries. | S | fails |
-| `platform-ui-authentication` | IAM-APM, MLA-ALA | Rendered deploy/<env> Argo CD and Grafana values now; live config from the Kubernetes snapshot later | Argo CD on RC and MCs must disable admin and local accounts, and Argo CD and Grafana must not allow anonymous or basic-auth access; roles come from an IdP group claim. | S | new |
-| `post-change-procedure-review` | SVC-PRR | GitHub PRs, files and reviews | Every merged PR touching lifecycle or teardown paths (operator deletion code, kube-applier delete, Terraform destroy hooks) must also change the linked SOP, or carry a 'procedures reviewed' item checked by a non-author. | S | new |
-| `privileged-role-assumptions` | IAM-JIT, MLA-ALA | CloudTrail LookupEvents (AssumeRole) | Reads the day's AssumeRole events on admin-equivalent roles (account-admin, OrganizationAccountAccessRole, ZOA break-glass). Fails when a SAML chain or IAM user assumed one directly instead of via the JIT broker or a pipeline, or when a session exceeded 1h. Principals are matched by principalId, never by session name. **Revised:** Take the role set from iam-admin-policies results plus the audit-log reader role; look up each role by ResourceName in every enabled region; RoleLastUsed in the window with no event is incomplete; exclude the runner only by role ARN. Add the JIT audit-log reader rule (MLA-ALA). | M | fails |
-| `privileged-role-trust` | IAM-JIT | IAM GetAccountAuthorizationDetails | For each admin-equivalent role taken from iam-admin-policies results: only the JIT path and pipeline roles are trusted, human paths require sts:SourceIdentity and a ticket session tag, and MaxSessionDuration is at most 1h. OrganizationAccountAccessRole is allowed only as an expiring exception. | M | new |
-| `protection-weakening-changes` | CNA-MAT, CNA-RNT, MLA-LET, MLA-OSM, RPL-ABO, SVC-SIN | CloudTrail LookupEvents | A fixed list of event names per day, with one rule per subject: ingress or egress widened to any address or a public endpoint created; encryption or public-access block removed; key rotation disabled, key deletion scheduled or a secret written by hand; PITR off, retention lowered or a snapshot deleted. The allowlist is keyed on principal, port and resource pattern. **Revised:** Scan ReadOnly=false for the whole day per region and classify client-side; a heartbeat event per account-region or incomplete; truncation incomplete. Add ModifySecurityGroupRules, egress, NACL, route, peering/TGW and endpoint-policy events, and an 'evidence weakened' subject. Pipeline-role weakenings pass only when they match an approved merged commit. | M | unknown |
-| `provider-baseline-aws` | CNA-IBP, MLA-EVC, SVC-EIS | Prowler 5.52 with the AWS FSBP compliance framework | Runs the whole FSBP framework per account and region. A FAIL not in the exception register fails; a Prowler error or MANUAL result is incomplete, and inventoried resource types must produce results. | S | new |
-| `rate-limit-enforcement` | CNA-RVP | Prometheus via gateway (ratelimit, YACE API Gateway) | Over the day, the RateLimitFailOpenActive expression must never fire, and ratelimit_requests_total must exist. The check records each REST API's daily Count and 4XXError (YACE) as input to the periodic review. **Revised:** Read alert state and health from the rules API; require per-pod series coverage and a traffic floor; run only on regional. Corroboration only. | S | unknown |
-| `recovery-time-observed` | CNA-OFA, RPL-TRC | CloudWatch GetMetricData + RDS DescribeEvents + HostedCluster availability | Every outage episode in the window must end within the register RTO: API Gateway 5XX bursts read directly from CloudWatch, Aurora failover and reboot events, and HostedCluster Available false-to-true durations. A missing series is incomplete; verify the GetMetricData grant. | M | new |
-| `removal-request-completion` | SVC-RUD | API Gateway access logs (Logs Insights) + CloudTrail + Platform API | Joins each tracked removal request and Platform API DELETE (caller ARN) to completion within the SLA: the API returns 404, CloudTrail shows DeleteVolume for the HCP etcd volumes and DeleteSecret for its OIDC key, and seaplane-db tombstones compact within 24h. A scheduled canary removal through the real channel must complete each period. | M | new |
-| `resilience-settings` | CNA-OFA, RPL-ABO | Prowler | Checks multi-AZ and failover (Aurora, ElastiCache, ELB, subnets, Lambda), deletion protection (Aurora, DynamoDB) and backups (RDS, DynamoDB PITR, ElastiCache, S3 versioning). The Rego reads the data-store register, so stores marked no-backup are exempt. **Revised:** Add key availability (CMKs enabled, not pending deletion, window at least 30 days) and cross-region or cross-account copies where the register requires. Register exemptions read from main with approval. | S | fails |
-| `resource-logging-enabled` | MLA-LET | Prowler | Checks EKS control-plane log types, API Gateway stage logging, ALB access logs, VPC flow logs, Aurora log exports and CloudFront logging. A FAIL fails; a missing result is incomplete. **Revised:** Read live config per inventory entry (event selectors including DynamoDB data events on control tables, API Gateway access-log fields, flow logs, ALB attributes). Every enumerated resource maps to an entry or a reviewed exclusion. A missing result stays incomplete unless an inventory read proves zero. | S | fails |
-| `resource-policy-exposure` | IAM-ELP, SVC-ASM, SVC-SIN | IAM Access Analyzer (account zone of trust), or S3/KMS/Secrets Manager/DynamoDB/SNS/ECR/Lambda/API Gateway policy reads | Any grant outside the account not on the reviewed list fails, including Principal * limited only by org ID. Constructs the parser cannot evaluate make the result incomplete. | M | new |
-| `restore-events-observed` | RPL-TRC | CloudTrail LookupEvents + RDS/DynamoDB describe | Each test interval must contain restore events (PITR restore, StartRestoreJob, volume from snapshot). RTO is computed from the event time and the restored resource's available time, independent of the drill's self-report, and scratch copies must be deleted afterwards. | S | new |
-| `rotation-events-observed` | SVC-ASM | CloudTrail LookupEvents (Secrets Manager, KMS) | Every rotating secret needs RotationSucceeded within its period and no RotationFailed in the window, and each KMS key due for rotation needs its rotation event. A due secret with no event fails. Verify that LookupEvents returns these events. | S | new |
-| `running-images` | PIY-GIV, SCR-MIT, SCR-MON | Prometheus via gateway (kube_pod_container_info, kube_node_info) | Builds the image inventory per cluster. Fails when declared clusters and those reporting kube_node_info differ, an image comes from a registry outside the allowlist, or an image is not pinned by @sha256. **Revised:** Add ECS, Lambda and CodeBuild images; cluster set must equal eks:ListClusters and the env file; per-node pod coverage; duplicate series count as tampering; send partial_response=false; compare HostedCluster series with the Platform API. Read from the snapshot once it exists. No longer a SVC-VRI method. | S | fails |
-| `secret-and-key-rotation` | IAM-SNU, SVC-ASM | Prowler | Checks KMS rotation, Secrets Manager rotation (enabled and recent), ACM expiry, and that no secrets sit in Lambda, ECS or launch-template config. A machine-credential secret that cannot rotate needs a written exception. **Revised:** Add achieved-rotation rules against a register with a maximum age per class (KMS, Secrets Manager, ACM, IAM keys); an unregistered secret fails. The register also lists non-AWS machine credentials (CI keys, robot tokens, kubeconfigs, DB password vs IAM auth). Per-HCP OIDC keys get their own class. Pass a repo-tracked Prowler config. | S | fails |
-| `security-services-enabled` | CNA-EIS, IAM-SUS | Prowler | One rule per service: - Config recorder recording without failure (a Resource Explorer index is accepted). - GuardDuty enabled and centrally managed, with EKS audit monitoring. - Inspector v2 and ECR enhanced scanning. - Security Hub with a standard (optional rule). Fails when a service is off or failing in a checked region. **Revised:** Require coverage and output, not enablement: Config SUCCESS within 24h with allSupported; GuardDuty in every enabled region with EKS audit and per-cluster coverage HEALTHY; Inspector coverage; no ARCHIVE filter outside the list; findings EventBridge rule to containment with no FailedInvocations. Drop the Resource Explorer alternative and the PIY-GIV and SCR-MON mappings. | S | fails |
-| `service-link-protection` | SVC-SIN, SVC-VCM | ELBv2, API Gateway, RDS, ElastiCache and resource-policy reads + flow register in git | The register lists each machine-to-machine flow and its required mechanism. The check verifies listener and target-group protocols, API Gateway integration TLS, RDS force_ssl, ElastiCache TLS plus AUTH, and that ingestion and kube-applier resource policies name only declared senders. A failing hop needs an expiring exception. | M | new |
-| `sign-in-paths-restricted` | IAM-APM, MLA-ALA | IAM ListSAMLProviders/ListOpenIDConnectProviders, ELBv2 DescribeRules | Only the approved IdP is registered in each account. Every SRE UI ALB listener rule must authenticate-oidc to the approved issuer before forwarding, and rules for log UIs must also require a group claim; a forward without authentication fails. | S | new |
-| `telemetry-ingest-restricted` | MLA-OSM, SVC-VCM | API Gateway GetRestApi policy and stage config | The RHOBS receive and push routes must allow only the declared MC writer roles (aws:PrincipalArn), and the tenant must be bound to the caller identity. While it fails, every metrics- or Loki-backed check counts as corroboration only. | S | new |
-| `unused-role-permissions` | IAM-ELP | AWS IAM API (service last accessed) | Reads service-last-accessed details for each role and user. A granted service unused for 90 days and not on a reviewed list fails. Swap in Access Analyzer unused-access findings if that is enabled. **Revised:** Poll each job to COMPLETED; FAILED or timeout is incomplete; list roles skipped for age. | M | fails |
-| `vpc-traffic-rules` | CNA-MAT, CNA-RNT, CNA-ULN | AWS EC2 API | Reads in-use SGs, NACLs and VPC endpoints. Fails on all-protocol egress to any address, 443-to-anywhere egress not on the reviewed list, or endpoints with the default full-access policy. Also fails on an HCP slot NACL that does not deny other slots and the primary CIDR before its open allow. **Revised:** Promote into the minimum set. Add eks:DescribeAddon enableNetworkPolicy, routes to IGW/peering/TGW and RAM shares outside an allowlist, default SG/NACL, ::/0 and resolved prefix lists, resolved SG references, and port-scoped slot NACL allows. | M | fails |
-| `workload-redundancy` | CNA-OFA | Prometheus via gateway (kube-state-metrics) | Platform Deployments and StatefulSets need at least 2 available replicas and a healthy PDB. Karpenter nodes must span at least 2 zones. Listed singletons are skipped. **Revised:** Promote into CNA-OFA's set. Zone spread from EC2; expected workloads from manifests; each HostedCluster HighlyAvailable with etcd 3/3, read from the snapshot. | S | fails |
+### `apps-healthy`
 
-## Wave 2: needs a runner access grant
+**KSIs** `CNA-EIS`, `SVC-ACM`
 
-| Check | Used by | Source | What it verifies | Effort | Today |
-|---|---|---|---|---|---|
-| `ci-periodic-jobs` | CMT-VTD, CNA-OFA, MLA-EVC, RPL-TRC | Prow public job results | Reads the latest nightly e2e runs against stage and integration, and the nightly rebuild from main. Fails when none finished in 36h or the latest failed; the rebuild must also finish within the register's RTO. **Revised:** Promote into CMT-VTD, CNA-OFA and RPL-TRC sets; add MLA-EVC. Pin job names and read their config at a recorded openshift/release SHA; require JUnit suites and test counts; the rebuild must finish within the RTO and the tested revision may lag deployed by at most N hours. | M | unknown |
-| `dependency-vulnerability-alerts` | SCR-MIT, SCR-MON, SVC-EIS | GitHub API (Dependabot alerts) | A 'disabled' response means the repo is unmonitored and fails. An open high or critical alert past its severity deadline fails, and so does a dismissal by a bot or without a comment. **Revised:** Prove coverage with the dependency-graph SBOM per ecosystem: 404, empty or 'disabled' fails, and an ecosystem Dependabot cannot monitor (Terraform, Helm) needs another monitor. Dismissals need a human other than the author and a reason. | S | unknown |
-| `github-org-authentication` | IAM-APM | GitHub org settings API | Fails unless the org that owns the platform repos requires 2FA or SAML SSO for every member and outside collaborator with write access. Needs a token with org settings read. | S | new |
-| `human-access-roster` | IAM-AAM | CloudTrail AssumeRoleWithSAML in central + app-interface role-membership export | Compares SAML subjects seen over 90 days with the exported role membership. A subject missing from the export fails, and a member unused for 90 days must be removed within the SLA. | M | new |
-| `operator-access-approvals` | IAM-JIT | ZOA sessions, executions and audit DynamoDB tables | Each break-glass or write session needs an approver other than the requester, a ticket reference and an end within its bound; the operator comes from the authenticated principal, not the session name. | M | new |
-| `platform-api-grants` | IAM-ELP | Platform API authz DynamoDB tables | Reads the Cedar grant tables. A wildcard or admin grant not on the reviewed list fails. | M | new |
-| `repo-secret-scanning` | SVC-ASM | GitHub secret-scanning API | Secret scanning and push protection must be on for every in-scope repo; a 'disabled' response or an open alert older than N days fails. | S | new |
-| `running-image-provenance` | PIY-GIV, SCR-MIT, SVC-VRI | Registries (OCI referrers) + cosign and Enterprise Contract with Konflux, Red Hat and upstream keys | Verifies the signature and provenance attestation of every running digest, HCP payload images included; Konflux images must pass Enterprise Contract with required scans and an SBOM attached. An unsigned, unattested or SBOM-less digest not on the exception register fails. | M | new |
-| `running-image-scan-coverage` | CNA-EIS, SCR-MON, SVC-EIS | Registry scanners (Quay security API, Red Hat catalog, ECR scan findings) | Each running image digest from running-images needs a vulnerability report newer than N days from its registry's scanner. A digest with no report fails, as does a fixable critical CVE past its deadline. **Revised:** Match each running digest's SBOM daily against a current vulnerability DB for every registry, public.ecr and upstream included; a registry report counts only if under 24h old; a zero-package SBOM fails. Scanner built FIPS-capable if in boundary. Add SVC-EIS. | M | unknown |
-| `trail-digest-validation` | MLA-OSM, SVC-VRI | CloudTrail digest and log files in S3 (validate-logs) | Runs CloudTrail log validation over the previous day. Every digest chain must verify, and no log file may be missing or modified. An account with no trail is incomplete. **Revised:** Promote into MLA-OSM's set. A missing trail fails; cross-check GetTrailStatus and StopLogging/DeleteTrail events; validate in the log-archive bucket once it exists. | S | fails |
+**Evidence** Render the Argo CD applications from Git and reconcile the configured regional and
+management clusters with EKS ListClusters. Read argocd_app_info from Prometheus over the full UTC day.
 
-## Wave 3: needs a new component
+**Test** Each expected application must report, stay synced and healthy, and have auto-sync on. Rendered
+ApplicationSets must enable prune and self-heal. Missing applications or partial samples make the result
+incomplete. The metrics are corroboration pending trusted ingestion.
 
-| Check | Used by | Source | What it verifies | Effort | Today |
-|---|---|---|---|---|---|
-| `authn-context-enforced` | IAM-APM | IAM role trust policies + CloudTrail AssumeRoleWithSAML + ALB authenticate-oidc parameters | The IdP releases an authentication-method attribute (a SAML session tag, or an OIDC acr requested by the ALB). Admin and ZOA-invoker trust policies must require the phishing-resistant value, and every AssumeRoleWithSAML in the window must carry it. If the IdP cannot release it, a signed IdP export is attestation, not an automated method. | M | new |
-| `backup-jobs-observed` | RPL-ABO | AWS Backup jobs and recovery points (interim: RDS snapshot times, DynamoDB LatestRestorableDateTime) | For each register store, each live HostedCluster's etcd included, the latest successful recovery point must be newer than its RPO, encrypted with a CMK and copied to the DR account where the register requires; no job may fail in the window. | M | new |
-| `central-log-delivery` | CMT-LMC, MLA-OSM | CloudWatch Logs DescribeSubscriptionFilters + central store reads | Every security log source (CloudTrail, EKS audit, API Gateway access, ZOA transcripts) must have a subscription or export to the central store. The store must have received data from each source within N hours. **Revised:** Take sources from the inventory (HCP audit and Loki included, or excluded explicitly); DeliveryErrors must be 0; reconcile per-source counts with the source over the day. | M | fails |
-| `cloud-inventory-reconcile` | PIY-GIV, SVC-ACM | AWS Config aggregator + direct List/Describe calls + pipeline-exported IaC resource list | Every resource that direct calls enumerate for key types must appear in Config, with the recorder at SUCCESS within 24h and allSupported plus global types. Every resource must also be in the IaC-managed list or created by an allowlisted controller principal (CloudTrail creator); anything else fails. The ownership rule runs today on direct enumeration. | M | new |
-| `cluster-objects-managed` | CMT-RMV, CNA-EIS, IAM-AAM, PIY-GIV, SVC-ACM | Kubernetes API read-only snapshot + expected apps rendered from git | Fails on objects in platform namespaces (SAs and RBAC included) without Argo CD tracking or an allowlisted controller manager, on managedFields managers such as kubectl-edit or kubectl-patch, on an Application missing, not Synced or without automated prune and selfHeal, on a HostedCluster whose reconcile conditions are false, and on an ExternalSecret not Ready. | M | new |
-| `cluster-rbac-privileges` | CNA-DFP, CNA-MAT, IAM-ELP, IAM-JIT | Kubernetes API read-only snapshot | Reads Roles, ClusterRoles and bindings on the RC and each MC. A binding outside the reviewed list fails if it grants cluster-admin, wildcard verbs or resources, cluster-wide Secrets read, or escalate/bind/impersonate, or binds system:authenticated or system:anonymous; standing admin needs an expiring exception, and a zoa-bg binding past expiry fails. | M | new |
-| `hosted-cluster-audit` | CMT-LMC, MLA-LET | Platform API cluster list + platform-only log store | Every live hosted cluster's kube-apiserver audit stream must reach a store only the platform can write, within N minutes, with events every hour. | M | new |
-| `hosted-cluster-encryption` | SVC-SIN | HostedCluster spec from the Kubernetes snapshot (KSM CRS interim) + EC2 DescribeVolumes | Every live HostedCluster must set KMS secretEncryption, and every CSI volume tagged to an HCP namespace must be encrypted with a CMK. An HCP seen in EC2 tags but missing from the cluster read is incomplete. | S | new |
-| `iac-drift-reconcile` | CMT-RMV, CNA-EIS, SVC-ACM | CodePipeline API (executions, output variables) | Each cluster pipeline runs a daily terraform plan -detailed-exitcode that exports a drift count, optionally followed by an apply. The check fails if no scheduled run succeeded in 24h, or if drift was found with no explanation. **Revised:** Cover every Terraform root (platform, central bootstrap, all rosa-seaplane-internal environments) and compare pipeline definitions with the rendered spec. Export and hash the plan summary before any apply; then re-apply or auto-revert. Drift older than 24h or a missed run fails. Also export the IaC-managed resource list. | M | fails |
-| `namespace-network-isolation` | CNA-MAT, CNA-RNT, CNA-ULN, SVC-VCM | Kubernetes API read-only snapshot (in-VPC collector per RC and MC) | Reads namespaces, pods, NetworkPolicies and Services, HCP namespaces included. Fails on a namespace with pods and no policy selecting all pods for Ingress and Egress, an HCP namespace reachable from another, a backend that takes caller identity from the gateway (platform-api, Thanos receive, Loki) reachable from anything but its gateway path, or a LoadBalancer/NodePort Service outside the exposure register; enforcement comes from vpc-traffic-rules. Until the collector exists, the KSM version runs as corroboration only. | M | new |
-| `node-os-vulnerabilities` | SCR-MON, SVC-EIS | Inspector v2 ListCoverage/ListFindings (EC2 through SSM) | Every running node must have ACTIVE coverage and a scan within 24h; an unsupported OS or a fixable critical past its deadline fails. If rhel-bootc is unsupported, the AMI is scanned at build and running AMI IDs must match scanned builds. | M | new |
-| `privileged-alert-followup` | IAM-SUS | Runner history + CloudTrail + incident records | Each violation on a privileged principal from privileged-role-assumptions, manual-cloud-changes Rule B or long-term-key-use needs a containment event, or an incident record closed by a named responder, within the SLA. | M | new |
-| `protection-effectiveness-probe` | CNA-RVP | Synthetic requests from the scheduled runner with an enrolled test identity | Daily per environment: unsigned calls to each REST API and an unsigned RHOBS write must get 403, and a burst above a route limit from the test identity must get 429. A missed run or a wrong response fails; results are cross-checked in the access logs. | M | new |
-| `restore-drill-results` | RPL-TRC | CodePipeline API (drill output variables) + CloudTrail restore events | Each store due for testing needs a drill run within its interval whose exported restore time, recovery point and validation result meet the RTO and RPO. CloudTrail restore and scratch-copy deletion events corroborate it. **Revised:** Use AWS Backup restore testing per store plus a custom HCP etcd restore drill; compute RTO from event and available times; read validation from a location the job cannot rewrite. | M | fails |
-| `security-findings-triaged` | CNA-MAT, CNA-RNT, CNA-RVP, IAM-SUS, MLA-RVL, SVC-EIS | GuardDuty, Inspector and Security Hub findings APIs + CloudWatch alarm history + CloudTrail | Each finding and each alarm transition to ALARM must be updated or archived by a human principal with a reason within its SLA; an active finding past its severity deadline without an exception fails. A weekly scheduled sample finding must reach a receiver and be acknowledged, and a feed not updated in 24h is incomplete. | M | new |
-| `suspicious-activity-response` | IAM-SUS | GuardDuty findings + CloudTrail LookupEvents + EventBridge ListRules | Each high finding on an IAM principal, including a scheduled drill's sample finding on a canary role, must be followed by a containment event within the SLA (session revoke, key deactivation or deny policy). Also fails when no drill ran in N days, or when no EventBridge rule routes findings to the containment automation. **Revised:** Containment event per privileged class (role session revoke, key deactivation, EKS access-entry removal, ZOA termination, IdP session revoke); drill per class with a realistic principal and rotating target; a finding archived without a reason fails. | L | fails |
-| `workload-privileges` | CNA-DFP, CNA-EIS, CNA-IBP, CNA-MAT | Kubernetes API read-only snapshot | Fails on pods that are privileged, use host namespaces or hostPath, add capabilities, run as root or lack seccomp, outside an expiring reviewed list. Also fails on a namespace without a PSA enforce label and on missing ValidatingAdmissionPolicy bindings. Results are reported against the Pod Security Standards levels. | M | new |
+### `audit-log-protection`
 
-## Dropped from version 1
+**KSIs** `MLA-OSM`, `SVC-SIN`
 
-- `pod-network-isolation`: Replaced by namespace-network-isolation: KSM cannot see podSelector or policyTypes, and its series are not authenticated per writer. The metric read survives only as interim corroboration inside the new check.
-- `idp-authenticator-policy`: Replaced by authn-context-enforced: a human-supplied export is an attestation, not an automated method.
+**Evidence** Read trail settings and status from CloudTrail, retention and KMS associations from
+CloudWatch Logs, and public access, Object Lock and bucket policy from S3. Read key settings from KMS,
+log-sharing configuration from CloudWatch Logs and IAM, and applicable SCPs from Organizations.
+
+**Test** A required trail must exist, use log-file validation and KMS, and deliver to a non-public bucket
+and an encrypted log group with approved retention. Flag unapproved log sharing and unrestricted
+CloudTrail access. When the archive is in scope, require Object Lock in COMPLIANCE mode, a log-account
+key, and policies and SCPs that deny unauthorized deletion, logging changes and retention reductions.
+
+### `automated-log-review-coverage`
+
+**KSIs** `MLA-LET`, `MLA-OSM`, `MLA-RVL`
+
+**Evidence** Reconcile the private log-source inventory with GuardDuty detector settings, CloudWatch
+alarms and alarm history, Thanos or SIEM rules, and notification subscriptions.
+
+**Test** Each audit-class source needs the automated reviewer named in the inventory. Verify that the
+reviewer is active, alarms have actions enabled and have not stayed in INSUFFICIENT_DATA beyond the
+allowed window, and notifications go to approved, confirmed receivers.
+
+### `boundary-scope-complete`
+
+**KSIs** `IAM-AAM`, `PIY-GIV`
+
+**Evidence** Read the account snapshot and, when available, the AWS Organizations account list for the
+in-scope OUs. Enumerate enabled regions, CodePipeline pipelines, EKS clusters, and GitHub organization
+repositories.
+
+**Test** Compare discovery with the approved boundary on each run. Flag undeclared targets and exclusions
+that lack an owner or a boundary reason. Report a discovery source that cannot be read as incomplete.
+
+### `certificate-renewal`
+
+**KSIs** `SVC-ASM`, `SVC-VCM`
+
+**Evidence** List ACM certificates and read DescribeCertificate, including RenewalSummary. Render the
+expected cert-manager Certificates from Git and read their status from the Kubernetes snapshot.
+
+**Test** Flag an ACM API certificate with less than 30 days remaining or a failed managed renewal. A
+cert-manager Certificate must be Ready and renew within a day of its scheduled renewal time. The ACM
+rules can run independently while the snapshot is pending.
+
+### `change-logging`
+
+**KSIs** `CMT-LMC`, `MLA-RVL`
+
+**Evidence** Read CloudTrail trail status and event selectors, CloudWatch Logs metric filters, CloudWatch
+alarm settings and history, and SNS subscriptions. Trace each expected trail and log group to its alarm
+and notification topic.
+
+**Test** Each in-scope account needs an active multi-region trail for read and write management events
+and DynamoDB data events on the declared control tables. Require filters and active alarms for trail
+changes and selected IAM, authentication, security-group and KMS events. Check confirmed recipients
+against the approved list and verify the scheduled test alarm through SNS delivery metrics.
+
+### `changes-deployed`
+
+**KSIs** `CMT-LMC`, `CMT-RMV`, `CMT-VTD`
+
+**Evidence** Read CodePipeline definitions, executions and Apply and validation outputs. Compare the last
+applied SHA with the approved branch in GitHub and render the expected trigger paths at the merged SHA.
+
+**Test** Flag failed, stalled or contradictory executions, pipeline trigger definitions that differ from
+Git, and relevant merged changes older than the allowed deployment lag. Each applied revision must
+resolve to an approved merge. The execution must start through automation and pass post-deploy
+validation.
+
+### `cluster-access-entries`
+
+**KSIs** `CNA-DFP`, `CNA-MAT`, `IAM-ELP`, `IAM-JIT`, `IAM-SNU`, `SVC-ACM`
+
+**Evidence** Enumerate EKS clusters by account. Read DescribeCluster, ListAccessEntries,
+ListAssociatedAccessPolicies and Pod Identity associations. Compare with the approved cluster, principal
+and workload-role maps in Git.
+
+**Test** Require each declared cluster and EKS API-only authentication. Flag cluster-wide admin grants
+outside the allowlist and unexpected Pod Identity bindings. Record the principal and username mapping
+used to attribute Kubernetes audit events.
+
+### `cluster-audit-security-events`
+
+**KSIs** `CNA-DFP`, `CNA-EIS`, `CNA-IBP`, `CNA-MAT`, `CNA-ULN`, `IAM-SNU`, `MLA-EVC`
+
+**Evidence** Query each cluster's EKS audit stream in CloudWatch Logs Insights for the UTC day. Join
+audit annotations, verbs, request fields and caller identity to the approved exceptions.
+
+**Test** Flag unapproved admission violations, admitted privileged or host-access pods, escalating role
+bindings, NetworkPolicy deletions, and changes exposing Services. Flag legacy Secret-based service
+account tokens and anonymous requests outside approved health endpoints. An hour without audit evidence
+is incomplete.
+
+### `cluster-direct-writes`
+
+**KSIs** `CMT-LMC`, `CMT-RMV`, `IAM-AAM`, `MLA-RVL`, `SVC-ACM`, `SVC-ASM`
+
+**Evidence** Query EKS audit logs for creates, updates, patches, deletes, exec, attach, port forwarding
+and ephemeral containers. Identify writers by authenticated ARN and correlate approved actions with the
+operator or ticket record.
+
+**Test** Flag unexplained human or undeclared writes, including RBAC, service account and Secret changes.
+Scope controller exceptions by the actor, resource and namespace, including the kube-applier's declared
+hosted control-plane resources. Disabled logging or a missing audit hour makes event coverage incomplete.
+
+### `component-support-status`
+
+**KSIs** `CNA-IBP`, `SCR-MIT`
+
+**Evidence** Resolve each Argo CD application's chart, application and base image versions from
+Chart.lock, values and image pins. Read installed EKS add-ons and AWS-supported versions. Compare against
+an approved vendor lifecycle register.
+
+**Test** Flag unsupported versions whose exception has expired or is missing. Record the version and the
+lifecycle record used in the decision.
+
+### `compute-hardening`
+
+**KSIs** `CNA-DFP`
+
+**Evidence** Enumerate running EC2 instances and the launch template versions and Karpenter node settings
+that govern them. Resolve each running ECS service to its task definition revision through ECS.
+
+**Test** Require IMDSv2 on instances and their launch settings. Flag task definitions with privileged
+containers, host networking, shared host namespaces or writable container root filesystems. Record the
+revisions evaluated and apply only scoped, approved exceptions.
+
+### `data-protection-settings`
+
+**KSIs** `CNA-IBP`, `SVC-SIN`, `SVC-VCM`
+
+**Evidence** Enumerate live stores and endpoints. Read encryption and public-access settings from S3,
+DynamoDB, RDS, ElastiCache, EC2, EKS, CloudWatch Logs and SNS. Read transport settings and per-method or
+per-URL authorization from ELBv2, API Gateway, CloudFront and Lambda.
+
+**Test** Require encryption at rest, customer-managed keys where required (including DynamoDB), EBS
+encryption by default, and private access where declared. Check TLS-only S3 bucket policies and
+listeners, approved FIPS TLS policies, HTTPS redirection, and TLS on Aurora and Valkey links. Check each
+REST method and Lambda URL for the declared authorization. Report transport rules separately for SVC-VCM
+and account for every inventoried resource.
+
+### `data-removal-requests`
+
+**KSIs** `SVC-RUD`
+
+**Evidence** Read the authoritative private request intake, closure history and links to
+removal-request-completion evidence. Include the scheduled canary in the review period.
+
+**Test** Require at least one request or canary in each test period. A named reviewer other than the
+opener must close each request within the agreed SLA and link deletion evidence, including backups when
+applicable.
+
+### `data-store-retention`
+
+**KSIs** `RPL-ABO`, `SVC-RUD`
+
+**Evidence** Compare the approved register with live RDS, DynamoDB, S3, CloudWatch Logs and AWS Backup
+inventories. Read PITR windows, lifecycle settings, snapshots, noncurrent versions and recovery points,
+including off-account copies.
+
+**Test** Flag unlisted stores and a missing or stale register. Each store must meet its RPO and minimum
+retention and have any required off-account copy. Every copy must stay within the maximum retention and
+backup-removal limits.
+
+### `dependency-updates`
+
+**KSIs** `SCR-MON`, `SVC-EIS`
+
+**Evidence** Read dependency manifests at the default branch SHA and use the approved bot list to
+identify merged and open update PRs through GitHub.
+
+**Test** Measure the cadence of merged updates and the oldest open update. Flag missing updates or
+overdue PRs against the team's thresholds, including the 14-day coverage window for monitored repos.
+
+### `dos-protection-settings`
+
+**KSIs** `CNA-RNT`, `CNA-RVP`
+
+**Evidence** Discover internet-facing API Gateway stages, CloudFront distributions and load balancers,
+including HyperShift-created load balancers. Read API throttles, WAF associations and rate rules, and
+Shield Advanced protections.
+
+**Test** Each entry point needs a protection applicable to its type, such as a stage or method throttle,
+a rate-based WAF rule, Shield Advanced, or a reviewed exception.
+
+### `eks-provider-insights`
+
+**KSIs** `CNA-IBP`
+
+**Evidence** List and describe EKS insights, including misconfiguration findings. Compare cluster and
+installed add-on versions with EKS standard-support data.
+
+**Test** Flag an ERROR insight, a WARNING open more than 30 days, or an unsupported version unless
+excepted. Insight data older than 48 hours is incomplete.
+
+### `findings-resolved-in-time`
+
+**KSIs** `SVC-EIS`
+
+**Evidence** Read per-environment daily results, the required check inventory, the approved severity
+deadlines and exceptions, and the runner heartbeat monitor. Track violations and incomplete evidence from
+first observation through closure.
+
+**Test** Flag overdue unresolved findings and missed required runs. Track opened and closed totals.
+Verify non-author approval for changes to the required check inventory and exception register.
+
+### `gateway-request-authentication`
+
+**KSIs** `CNA-RVP`, `MLA-ALA`, `MLA-RVL`, `SVC-VCM`
+
+**Evidence** Query both REST API access-log groups in CloudWatch Logs Insights and compare the log counts
+with API Gateway Count metrics for the same scope and interval. Read route and writer allowlists from the
+approved register.
+
+**Test** Requests that reached the backend must carry an allowed caller ARN for the route. Unsigned or
+invalid requests must receive a 4xx. Require the expected hourly writer evidence and complete query
+coverage. Report 403, 429 and 5xx totals and check attribution of Loki reads.
+
+### `hosted-cluster-teardown-complete`
+
+**KSIs** `SVC-PRR`, `SVC-RUD`
+
+**Evidence** Read HCP lifecycle rules, persistent volume and namespace state from Prometheus for each
+management cluster. Cross-check teardown against EC2 volumes, ELBv2 load balancers and CloudTrail
+DeleteVolume events.
+
+**Test** A teardown must finish within its time bound. Flag residual volumes, load balancers and
+namespaces that remain terminating over the window. Require healthy recording rules and per-cluster
+coverage. An independently verified day with no teardown is not applicable.
+
+### `iac-policy-evaluation`
+
+**KSIs** `CNA-DFP`, `MLA-EVC`, `SVC-VCM`, `SVC-VRI`
+
+**Evidence** Read the platform, infrastructure and chart repositories at recorded SHAs. Render Terraform
+and Helm inputs per environment and evaluate the files with Conftest. Verify the required pre-merge
+context through GitHub.
+
+**Test** Check provider lock hashes, workload security contexts, host access, wildcard RBAC, TLS for
+in-cluster services, and verify-full on database connections. Flag high-severity misconfigurations
+outside approved exceptions. The render is evidence of intended configuration.
+
+### `iam-admin-policies`
+
+**KSIs** `CNA-DFP`, `IAM-ELP`
+
+**Evidence** Use IAM GetAccountAuthorizationDetails, GetPolicyVersion and ListEntitiesForPolicy to
+enumerate inline and attached permissions, principals and trust policies. Preserve the admin-equivalent
+role inventory for the privileged-access checks.
+
+**Test** Flag attached administrator policies, unrestricted inline permissions, broadly assumable roles
+and escalation paths, such as a principal that can pass a privileged role to a service it can launch.
+Apply documented policy conditions, boundaries and approved exceptions. Unresolved policy constructs make
+the affected assessment incomplete.
+
+### `iam-principals-managed`
+
+**KSIs** `IAM-AAM`, `PIY-GIV`
+
+**Evidence** Enumerate IAM users, groups, roles and policies with GetAccountAuthorizationDetails. Compare
+them with the pipeline's IaC IAM inventory and approved service-linked principals. Correlate recently
+created or updated principals and policies with CloudTrail events.
+
+**Test** Flag unexpected principals, a recent creation or policy update without its corresponding event,
+and identities with available last-use evidence that have been unused for 90 days without review.
+
+### `image-build-validation`
+
+**KSIs** `CMT-VTD`
+
+**Evidence** Diff image pins merged during the window, resolve each newly pinned digest to its source
+commit using build provenance, and read the expected Konflux app's check-runs for that commit.
+
+**Test** The pinned image's on-push build and Enterprise Contract evaluation must have succeeded. Report
+absent or mismatched source-commit and build evidence.
+
+### `leftover-cloud-resources`
+
+**KSIs** `SVC-PRR`
+
+**Evidence** Read EC2 addresses, security groups and CSI volumes, Route 53 records, CloudFront origins,
+Secrets Manager and KMS metadata, and ELBv2 load balancers. Resolve references across accounts, including
+the DNS-shard account, and compare cluster-owned resources with the Platform API's live cluster
+inventory.
+
+**Test** Flag unused or dangling resources and per-cluster artifacts whose owning cluster has gone away
+after the approved grace period. Evaluate on the daily run and after destroy executions. An unreadable
+cross-account reference or live cluster inventory makes the corresponding decision incomplete.
+
+### `log-access-principals`
+
+**KSIs** `IAM-ELP`, `MLA-ALA`
+
+**Evidence** Read the audit-store inventory and IAM, S3, CloudWatch Logs, KMS, DynamoDB and API Gateway
+policies for its log groups, buckets, transcript stores, tables and Loki routes. Use Access Analyzer and
+supported IAM simulation to evaluate the applicable permissions.
+
+**Test** Flag audit readers or log writers outside their sensitivity-class allowlist and sensitivity tags
+that disagree with the inventory. Record which access paths were evaluated. Unsupported policy contexts
+remain incomplete.
+
+### `log-delivery-current`
+
+**KSIs** `CMT-LMC`, `MLA-LET`, `MLA-OSM`
+
+**Evidence** Map each approved log-source selector to its destination and event types. Read CloudWatch
+IncomingLogEvents, CloudTrail GetTrailStatus, delivery errors and canary records over the UTC day.
+
+**Test** Each required source must meet its silence limit and show the applicable capture canary. Flag
+unlisted sources, stopped delivery, subscription errors and missing inventory review. Record the
+inventory SHA cited by the review.
+
+### `log-query-attribution`
+
+**KSIs** `MLA-ALA`
+
+**Evidence** Read the CloudTrail management and delivered data events that cover CloudWatch Logs queries,
+audited log-read APIs and S3 archive object reads across the in-scope regions. Match immutable identities
+and queried resources to the sensitivity register.
+
+**Test** Each audited read must use a principal approved for that class. Shared UI roles reading
+audit-class logs fail. Require the runner's daily query canary and verify which read APIs emit usable
+audit records before crediting full coverage.
+
+### `long-term-key-use`
+
+**KSIs** `IAM-APM`, `IAM-SNU`
+
+**Evidence** Read IAM key and password last-use evidence and query CloudTrail in each enabled region for
+key use, CreateAccessKey, ConsoleLogin, GetSessionToken, GetFederationToken and AssumeRoleWithSAML.
+
+**Test** Flag long-term key use, newly created access keys, direct root or IAM user sign-in or session
+creation, and use of an unapproved SAML provider. Truncated searches or missing regional coverage are
+incomplete.
+
+### `manual-cloud-changes`
+
+**KSIs** `CMT-LMC`, `CMT-RMV`, `IAM-AAM`, `MLA-RVL`, `SVC-ACM`
+
+**Evidence** Read the full UTC day of CloudTrail management events in each enabled region and in-scope
+account, including DNS. Join role sessions to pipeline executions, declared automation, linked services,
+and approved operator or ticket records.
+
+**Test** Flag undeclared writes or interactive sessions without an approved reason, and IAM or EKS
+identity changes outside the permitted automation paths. A successful pipeline execution must have
+corresponding observed writes where expected. Flag incomplete scans and retain the evidence for confirmed
+violations.
+
+### `merge-gate-enforced`
+
+**KSIs** `CMT-VTD`, `MLA-EVC`
+
+**Evidence** Read GitHub branch protection and rulesets, Prow Tide configuration and the approved
+per-repository list of required contexts. Identify each required check's GitHub App.
+
+**Test** Require enforceable independent review and required CI and IaC contexts, including for
+administrators. Flag unauthorized ruleset bypass, force pushes and runner overrides that weaken the gate.
+Record commit-signature enforcement as supporting evidence.
+
+### `merges-approved`
+
+**KSIs** `CMT-VTD`, `MLA-EVC`, `SCR-MIT`, `SVC-PRR`
+
+**Evidence** Walk first-parent commits on each protected branch for the UTC day. Join commits to merged
+PRs, reviews, as-of-merge Prow approval events and check runs from the expected CI apps.
+
+**Test** Flag a direct push, missing non-author approval, or a required check absent or unsuccessful on
+the final revision. Changes to runbooks, procedures and the register follow their review requirements. An
+independently verified day with no merges or direct pushes is not applicable.
+
+### `network-exposure`
+
+**KSIs** `CNA-MAT`, `CNA-RNT`, `CNA-ULN`
+
+**Evidence** Enumerate EKS endpoints, EC2 interfaces and public addresses, Lambda URLs, API Gateway APIs,
+load balancers and CloudFront distributions. Read EC2 subnet, security-group, NACL and endpoint settings,
+and relevant WAF and load-balancer attributes.
+
+**Test** Match internet-reachable entry points and ingress to the approved exposure register. Flag
+unauthorized public paths or ingress, an open default security group, and missing required WAF or desync
+protection. Reconcile accounts and enabled regions against inventory before crediting coverage.
+
+### `network-flow-review`
+
+**KSIs** `CNA-RNT`, `CNA-ULN`, `SVC-VCM`
+
+**Evidence** Query delivered VPC flow logs in CloudWatch Logs Insights for each in-scope VPC over the UTC
+day. Match ENIs, HCP slot CIDRs, subnet roles and ports to the approved flow and exposure registers.
+
+**Test** Flag accepted undeclared inbound traffic, traffic between isolated HCP slots, and component
+paths or egress outside the approved register. Require flow-log coverage and a positive observation for
+each VPC.
+
+### `no-long-term-keys`
+
+**KSIs** `IAM-APM`, `IAM-SNU`
+
+**Evidence** Read the IAM credential report and its GeneratedTime for IAM user passwords and the status
+of root and IAM user access keys. Read GetAccountSummary to establish root password and key presence.
+
+**Test** Flag an active IAM user access key, any root access key, or a console password on root or an IAM
+user. Missing credential status is incomplete.
+
+### `node-image-baseline`
+
+**KSIs** `CMT-RMV`, `CNA-DFP`, `CNA-EIS`, `CNA-MAT`, `IAM-SNU`, `SVC-ACM`, `SVC-VRI`
+
+**Evidence** Enumerate running nodes and EC2 launch settings, including Karpenter, managed node groups
+and HCP slots. Read node role policies and user data, and compare the running AMI IDs against Git pins
+and the approved image build list.
+
+**Test** Require a reviewed AMI that enforces the image signature policy, IMDSv2 with hop limit 1, and
+node age within the configured expiry plus grace. Flag unapproved signature-policy overrides or node
+roles that allow interactive SSM sessions.
+
+### `periodic-reviews-recorded`
+
+**KSIs** `CNA-RVP`, `IAM-ELP`, `IAM-JIT`, `MLA-ALA`, `MLA-OSM`, `MLA-RVL`, `RPL-ABO`, `RPL-TRC`, `SCR-MIT`, `SVC-EIS`
+
+**Evidence** Read approved private review records with template, timeline, reviewer identity and evidence
+links. Include access, log, supply-chain, recovery and protection reviews, and corroborate log review
+with attributable queries.
+
+**Test** Each topic needs a completed record within its cadence, closed or approved by a named human
+reviewer other than the opener. Flag edits after closure, missing evidence links or an overdue topic.
+
+### `platform-ui-authentication`
+
+**KSIs** `IAM-APM`, `MLA-ALA`
+
+**Evidence** Render Argo CD and Grafana configuration from the platform repositories for each
+environment. Use the Kubernetes snapshot to check the applied configuration when available.
+
+**Test** Argo CD must disable the local admin and other unapproved local accounts. Argo CD and Grafana
+must require the approved identity provider, disable anonymous and basic-auth access, and map roles from
+approved group claims. Report rendered configuration as intent.
+
+### `post-change-procedure-review`
+
+**KSIs** `SVC-PRR`
+
+**Evidence** Use GitHub to match merged PRs touching teardown or lifecycle paths to affected runbooks and
+independent review records.
+
+**Test** Each relevant PR must update the linked procedure or have a recorded procedure review from a
+non-author before merge.
+
+### `privileged-role-assumptions`
+
+**KSIs** `IAM-JIT`, `MLA-ALA`
+
+**Evidence** Use the admin-equivalent IAM role inventory and declared audit-log roles to look up
+CloudTrail AssumeRole events across enabled regions. Match the actor by principal ID and compare
+RoleLastUsed with observed events.
+
+**Test** Flag a privileged session outside the approved just-in-time or pipeline path, or longer than one
+hour. Exclude the runner only by its declared ARN. Role use with no matching event is incomplete.
+
+### `privileged-role-trust`
+
+**KSIs** `IAM-JIT`
+
+**Evidence** Read IAM role trust policies and session settings for the admin-equivalent roles identified
+by iam-admin-policies. Compare them with the approved broker, pipeline roles and expiring exceptions.
+
+**Test** Privileged roles must trust only approved paths and have a maximum session duration of one hour.
+A human path must require SourceIdentity and an attributable ticket or session tag. Flag standing or
+organization-wide exceptions without approval and expiry.
+
+### `protection-weakening-changes`
+
+**KSIs** `CNA-MAT`, `CNA-RNT`, `MLA-LET`, `MLA-OSM`, `RPL-ABO`, `SVC-SIN`
+
+**Evidence** Scan CloudTrail write management events across enabled regions for the full UTC day.
+Classify changes to network paths, encryption and public access, backup settings, key lifecycle and the
+evidence collection path. Link pipeline writes to approved changes.
+
+**Test** Flag unapproved weakening, including looser ingress or egress, disabled protection, reduced
+retention, deleted snapshots or logging changes. Require a positive observation per account and region.
+Propagate confirmed weakening of evidence capture to dependent checks.
+
+### `provider-baseline-aws`
+
+**KSIs** `CNA-IBP`, `MLA-EVC`, `SVC-EIS`
+
+**Evidence** Use the [AWS Foundational Security Best Practices (FSBP)
+standard](https://docs.aws.amazon.com/securityhub/latest/userguide/fsbp-standard.html) in Security Hub
+CSPM. Read enabled standards and controls, control findings, and account and region coverage.
+
+**Test** Flag failed applicable controls outside approved exceptions. Reconcile enabled controls and read
+coverage with the declared scope. Missing or stale assessments remain incomplete. Defer the baseline if
+organization coverage cannot be established.
+
+### `rate-limit-enforcement`
+
+**KSIs** `CNA-RVP`
+
+**Evidence** Read the regional Thanos rules API, the RateLimitFailOpenActive alert, and per-pod
+rate-limit metrics over the UTC day. Record API Gateway request and 4xx counts for the review.
+
+**Test** Flag an active fail-open alert, unhealthy rules, missing pod coverage or traffic below the
+evidence floor. Use the result as corroboration.
+
+### `recovery-time-observed`
+
+**KSIs** `CNA-OFA`, `RPL-TRC`
+
+**Evidence** Read CloudWatch API Gateway metrics, RDS failover or reboot events, and the HostedCluster
+availability timeline from the snapshot evidence stream. Join each outage to the recovery objective in
+the register.
+
+**Test** Measure from the start of each outage to restored availability and flag recovery past the
+registered RTO. Missing observations or an unverified outage boundary make the result incomplete.
+
+### `removal-request-completion`
+
+**KSIs** `SVC-RUD`
+
+**Evidence** Join approved removal requests to API Gateway DELETE records by request and caller. Read the
+resulting cluster state through the Platform API, CloudTrail deletion events for etcd volumes and OIDC
+keys, and compaction evidence from the data store.
+
+**Test** Require verified deletion within the SLA, including an API not-found result, required volume and
+key deletion, and tombstone compaction within 24 hours. An enrolled canary must demonstrate the full path
+each test period.
+
+### `resilience-settings`
+
+**KSIs** `CNA-OFA`, `RPL-ABO`
+
+**Evidence** Inventory the workloads and data stores in scope. Read Aurora and ElastiCache replication
+and failover, ELB and Lambda subnet placement, RDS and DynamoDB deletion protection, configured backup
+settings and KMS key state through the service APIs.
+
+**Test** Check required multi-AZ placement, failover, deletion protection, PITR, backups and S3
+versioning against the approved objectives. Verify required off-account or cross-region copies and usable
+keys with the approved deletion waiting period. Apply only reviewed backup exclusions.
+
+### `resource-logging-enabled`
+
+**KSIs** `MLA-LET`
+
+**Evidence** Read EKS control-plane logging, API Gateway stage log destinations and fields, ELB
+access-log attributes, EC2 VPC flow logs, Aurora log exports and CloudFront log delivery. Read CloudTrail
+event selectors for the declared DynamoDB control tables.
+
+**Test** Reconcile each live resource with the approved log inventory or an explicit exclusion. Require
+the listed event types and approved destinations. A confirmed missing configuration fails. Incomplete
+inventory or configuration reads are incomplete evidence.
+
+### `resource-policy-exposure`
+
+**KSIs** `IAM-ELP`, `SVC-ASM`, `SVC-SIN`
+
+**Evidence** Enumerate resource policies for S3, KMS, Secrets Manager, DynamoDB, SNS, ECR, Lambda and API
+Gateway. Use IAM Access Analyzer for supported external-access findings and evaluate policy conditions
+against the approved trust boundaries.
+
+**Test** Flag unapproved external access, including broad grants scoped only by organization ID where the
+access boundary is narrower. A policy or access path that cannot be evaluated is incomplete.
+
+### `restore-events-observed`
+
+**KSIs** `RPL-TRC`
+
+**Evidence** Find restore operations in CloudTrail and read restored-resource creation and availability
+from RDS, DynamoDB, EC2 and AWS Backup. Match each event to the store's recovery-test interval in the
+register.
+
+**Test** Require a restore event in each declared interval. Measure recovery from the initiating event to
+resource availability, compare with the RTO, and verify deletion of scratch copies.
+
+### `rotation-events-observed`
+
+**KSIs** `SVC-ASM`
+
+**Evidence** Read Secrets Manager and KMS rotation events from the delivered CloudTrail records and
+correlate them with the due dates and resource identities in the credential register.
+
+**Test** Each due credential must show a successful rotation in its interval. Flag failed rotations and a
+missing success in a verified event window. Verify delivery of the relevant event types before relying on
+absence.
+
+### `running-images`
+
+**KSIs** `PIY-GIV`, `SCR-MIT`, `SCR-MON`
+
+**Evidence** Inventory running containers and node images from kube-state-metrics and the Kubernetes
+snapshot when available. Read ECS, Lambda and CodeBuild image configuration through AWS APIs. Reconcile
+regional and management cluster inventory with EKS and hosted clusters with the Platform API.
+
+**Test** Flag unapproved registries, unpinned references, missing per-node coverage and conflicting
+observations for the same workload. Reject partial metric responses and mark gateway-only results as
+corroboration pending trusted ingestion.
+
+### `secret-and-key-rotation`
+
+**KSIs** `IAM-SNU`, `SVC-ASM`
+
+**Evidence** Read Secrets Manager rotation metadata, KMS rotation status and history, ACM renewal and
+expiry, IAM key age, and approved metadata for non-AWS machine credentials and hosted-cluster OIDC keys.
+Inspect Lambda, ECS and launch configuration for unapproved inline secret settings without retaining
+values.
+
+**Test** Reconcile credentials with the private register. Flag unregistered credentials, disabled or
+overdue rotation, certificate expiry, and secret material placed directly in workload configuration.
+Require a reviewed exception for credentials that cannot rotate.
+
+### `security-services-enabled`
+
+**KSIs** `CNA-EIS`, `IAM-SUS`
+
+**Evidence** Read AWS Config recorder status and recording scope, GuardDuty detectors and EKS audit
+protection settings, Inspector coverage and ECR scanning configuration, and EventBridge findings routes
+and invocation metrics. Check Security Hub where it is declared.
+
+**Test** Require successful Config recording within 24 hours with the required resource types, GuardDuty
+EKS audit protection in each in-scope account and region, and Inspector coverage for declared resources.
+Reconcile clusters with enabled GuardDuty accounts and regions. Verify the separate EKS audit delivery
+path per cluster and working findings routes. Flag unapproved archive filters, missing required coverage
+and failed route invocations.
+
+### `service-link-protection`
+
+**KSIs** `SVC-SIN`, `SVC-VCM`
+
+**Evidence** Read the approved flow register and match each flow to ELBv2 listeners and targets, API
+Gateway integrations, RDS parameters, ElastiCache TLS and authentication settings, and gateway and
+kube-applier resource policies.
+
+**Test** Require the declared protocol, TLS and authentication for each hop. Resource policies must
+restrict calls to declared senders. An unprotected hop needs an approved, expiring exception.
+
+### `sign-in-paths-restricted`
+
+**KSIs** `IAM-APM`, `MLA-ALA`
+
+**Evidence** Read IAM SAML and OIDC providers and ELBv2 listener rules in each account. Inspect the
+listener action order, issuer and the group-based authorization at the log UI.
+
+**Test** Allow only approved identity providers. Each UI listener must authenticate with the approved
+issuer before forwarding, and log UI access must be limited to the approved group. Flag any forwarding
+path that bypasses authentication.
+
+### `telemetry-ingest-restricted`
+
+**KSIs** `MLA-OSM`, `SVC-VCM`
+
+**Evidence** Read API Gateway resource and stage policies and integration configuration for the metrics
+and logs write routes. Match allowed role ARNs to the declared management-cluster writers and verify the
+tenant mapping.
+
+**Test** Each write route must accept only declared writer principals and derive the tenant from the
+authenticated identity. Flag user-supplied tenant headers that can override that mapping. CloudWatch
+access logs can corroborate the allowed writers.
+
+### `unused-role-permissions`
+
+**KSIs** `IAM-ELP`
+
+**Evidence** Generate and poll IAM service-last-accessed reports for each in-scope role and user. Record
+principals too new for the 90-day window. Read Access Analyzer unused-access findings if configured.
+
+**Test** Flag granted services unused for 90 days outside the approved list. An unsuccessful, timed-out
+or incomplete report is incomplete evidence for the affected principal.
+
+### `vpc-traffic-rules`
+
+**KSIs** `CNA-MAT`, `CNA-RNT`, `CNA-ULN`
+
+**Evidence** Read EC2 security groups, NACLs, subnets, route tables and endpoint policies, resolve IPv4,
+IPv6, prefix lists and security-group references, and read RAM shares and the EKS VPC CNI add-on
+configuration.
+
+**Test** Flag unrestricted IPv4 or IPv6 egress, 443-to-anywhere egress outside the approved list, open
+default controls, unapproved routes or shares, and full-access endpoint policies. Require the Amazon VPC
+CNI add-on to enable network policy. Verify that HCP slot NACLs deny other slots and the primary CIDR
+before allowing approved ports.
+
+### `workload-redundancy`
+
+**KSIs** `CNA-OFA`
+
+**Evidence** Render the expected workloads from Git. Read Deployment, StatefulSet and disruption-budget
+status through kube-state-metrics, node zone spread from EC2, and HostedCluster availability and etcd
+status from the Kubernetes snapshot.
+
+**Test** Require at least two available replicas and a healthy disruption budget for expected workloads,
+except approved singletons. Karpenter nodes must span at least two zones, and each hosted control plane
+must show high availability with all three etcd replicas healthy.
+
+## Wave 2
+
+### `ci-periodic-jobs`
+
+**KSIs** `CMT-VTD`, `CNA-OFA`, `MLA-EVC`, `RPL-TRC`
+
+**Evidence** Read the declared Prow nightly end-to-end and rebuild jobs. Pin job names to a recorded
+openshift/release SHA and collect tested revisions, results, JUnit suites and timestamps.
+
+**Test** Require each expected job to finish successfully within 36 hours, with the expected suites and
+nonzero test counts. Compare the rebuild time with the RTO and the tested revision with the allowed lag
+from the deployed revision.
+
+### `dependency-vulnerability-alerts`
+
+**KSIs** `SCR-MIT`, `SCR-MON`, `SVC-EIS`
+
+**Evidence** Read GitHub Dependabot alert records, dismissal history and the dependency-graph SBOM.
+Compare the ecosystems present with the approved monitor for each, including Terraform and Helm.
+
+**Test** Flag disabled monitoring, an empty or missing SBOM for a declared ecosystem, a high or critical
+alert past its deadline, and a dismissal without an attributable human reviewer and reason.
+
+### `github-org-authentication`
+
+**KSIs** `IAM-APM`
+
+**Evidence** Read GitHub organization authentication settings and membership and collaborator records
+using organization settings access.
+
+**Test** Verify that every member and outside collaborator with write access is subject to required
+two-factor authentication or SAML single sign-on. Record the policy and the scope it actually covers.
+
+### `human-access-roster`
+
+**KSIs** `IAM-AAM`
+
+**Evidence** Read 90 days of CloudTrail AssumeRoleWithSAML events and the identity platform's
+role-membership export. Join sessions with roster entries by stable identity.
+
+**Test** Flag subjects who used roles outside the roster and memberships unused for 90 days that were
+retained beyond the removal SLA.
+
+### `operator-access-approvals`
+
+**KSIs** `IAM-JIT`
+
+**Evidence** Read the operator service's session, execution and audit records. Join write and break-glass
+sessions to their authenticated requester, approver, ticket and end time.
+
+**Test** Each covered session needs an independent approver, a valid ticket reference and a duration
+within the approved bound.
+
+### `platform-api-grants`
+
+**KSIs** `IAM-ELP`
+
+**Evidence** Read Cedar authorization grants and their scopes from the Platform API's authorization
+DynamoDB tables. Compare grants with the approved role and resource mapping.
+
+**Test** Flag wildcard or administrative grants outside the reviewed list, including grants whose scope
+exceeds the declared purpose.
+
+### `repo-secret-scanning`
+
+**KSIs** `SVC-ASM`
+
+**Evidence** Read each repository's GitHub secret-scanning and push-protection settings and open alerts.
+Use the approved response deadlines for alert age.
+
+**Test** Require both controls on each in-scope repository. Flag any open alert past its deadline. Record
+unavailable repository or alert access as incomplete.
+
+### `running-image-provenance`
+
+**KSIs** `PIY-GIV`, `SCR-MIT`, `SVC-VRI`
+
+**Evidence** For each running digest, resolve OCI referrers and verify signatures and provenance using
+approved Konflux, Red Hat and upstream trust roots. Evaluate Konflux attestations with Enterprise
+Contract.
+
+**Test** Require valid signatures and provenance for every running digest, including hosted-cluster
+payloads. Require the configured scan attestations and an attached SBOM for Konflux images. Flag a
+missing or invalid artifact unless covered by an approved exception.
+
+### `running-image-scan-coverage`
+
+**KSIs** `CNA-EIS`, `SCR-MON`, `SVC-EIS`
+
+**Evidence** Reconcile running digests with SBOMs and current vulnerability data for every registry.
+Match SBOM packages daily and read registry scan reports where they are available and less than 24 hours
+old.
+
+**Test** Each running digest needs a current assessment and a nonempty SBOM. Flag missing coverage and
+fixable critical vulnerabilities past the approved deadline. Verify the scanner build and cryptography
+for its deployment boundary.
+
+### `trail-digest-validation`
+
+**KSIs** `MLA-OSM`, `SVC-VRI`
+
+**Evidence** Read the required trails through CloudTrail and validate the previous UTC day's digest chain
+and log files in S3. Cross-check trail status and StopLogging and DeleteTrail events.
+
+**Test** Flag missing required trails, missing files, digest gaps and integrity mismatches. Validate
+delivery and contents in the designated log archive once it is in scope.
+
+## Wave 3
+
+### `authn-context-enforced`
+
+**KSIs** `IAM-APM`
+
+**Evidence** Read IAM role trust policies, CloudTrail federated role assumptions and ALB OIDC settings.
+Match SAML session tags or OIDC authentication context to the IdP's approved phishing-resistant value.
+
+**Test** Privileged role trust and sign-in paths must require the approved method, and each covered
+assumption must carry evidence of it. If the IdP cannot expose the attribute, record the IdP's
+attestation and leave the automated coverage gap open.
+
+### `backup-jobs-observed`
+
+**KSIs** `RPL-ABO`
+
+**Evidence** Match AWS Backup jobs and recovery points to the registered stores. Read backup records from
+the hosted-cluster etcd job for that store type. Verify encryption keys and required disaster-recovery
+copies.
+
+**Test** Flag failed jobs and stores whose latest successful recovery point is older than its RPO.
+Require customer-managed encryption and each off-account copy called for by the register.
+
+### `central-log-delivery`
+
+**KSIs** `CMT-LMC`, `MLA-OSM`
+
+**Evidence** Read subscription filters and exports from CloudWatch Logs and delivered records from the
+designated central store. Include all approved audit sources, hosted-cluster logs and any in-scope Loki
+streams.
+
+**Test** Each source must reach the central store within its silence limit. Reconcile delivered counts
+with the source over the UTC day and flag delivery errors, missing streams and count discrepancies.
+
+### `cloud-inventory-reconcile`
+
+**KSIs** `PIY-GIV`, `SVC-ACM`
+
+**Evidence** Compare native AWS resource enumeration with the AWS Config aggregator, the pipelines'
+IaC-managed resource inventory and CloudTrail creator evidence. Read each recorder's health and recording
+scope.
+
+**Test** Each expected resource must appear in Config and be explained by IaC or an approved controller.
+Require successful recent recorder evidence and coverage of required regional and global resources.
+
+### `cluster-objects-managed`
+
+**KSIs** `CMT-RMV`, `CNA-EIS`, `IAM-AAM`, `PIY-GIV`, `SVC-ACM`
+
+**Evidence** Compare the Kubernetes snapshot with declared Git manifests, Argo CD applications and
+tracked controller identities for platform and hosted control-plane namespaces. Read object managers and
+reconciliation status.
+
+**Test** Flag unmanaged objects and unapproved manual managers. Require expected Applications to be
+synced with prune and self-heal, HostedClusters to reconcile successfully, and ExternalSecrets to be
+Ready.
+
+### `cluster-rbac-privileges`
+
+**KSIs** `CNA-DFP`, `CNA-MAT`, `IAM-ELP`, `IAM-JIT`
+
+**Evidence** Read Kubernetes Roles, ClusterRoles and their bindings from the snapshot. Resolve bindings
+to the effective rule sets and compare them with scoped, expiring exceptions.
+
+**Test** Flag broad admin, wildcard, cluster-wide Secret read, escalation, binding or impersonation
+privileges outside approved scope. Flag grants to anonymous or every authenticated identity and any
+expired break-glass binding.
+
+### `hosted-cluster-audit`
+
+**KSIs** `CMT-LMC`, `MLA-LET`
+
+**Evidence** Reconcile the Platform API's live hosted clusters with their kube-apiserver log streams in a
+platform-controlled store. Read delivery timestamps and hourly volume for each stream.
+
+**Test** Each live hosted cluster must deliver audit events within the allowed delay and show evidence in
+each hour. Require a destination whose write access is restricted to the platform.
+
+### `hosted-cluster-encryption`
+
+**KSIs** `SVC-SIN`
+
+**Evidence** Read the HostedCluster secretEncryption configuration from the Kubernetes snapshot and
+enumerate associated CSI volumes in EC2. Reconcile the two inventories by owning cluster.
+
+**Test** Require KMS-backed secret encryption and customer-managed keys on the cluster's volumes. Flag
+mismatches and mark an unresolved cluster-to-volume association incomplete.
+
+### `iac-drift-reconcile`
+
+**KSIs** `CMT-RMV`, `CNA-EIS`, `SVC-ACM`
+
+**Evidence** Read scheduled Terraform plans and output records in CodePipeline for every platform,
+bootstrap and internal root. Compare pipeline definitions with the rendered Git spec. Verify the hashed
+plan summary recorded before apply and read the exported resource inventory.
+
+**Test** Require a successful drift run within 24 hours. Any drift must be explained and reconciled
+through the approved apply or revert path within that window. Flag definitions that diverge from Git and
+missing plan or inventory evidence.
+
+### `namespace-network-isolation`
+
+**KSIs** `CNA-MAT`, `CNA-RNT`, `CNA-ULN`, `SVC-VCM`
+
+**Evidence** Read namespace, pod, NetworkPolicy and Service objects from the Kubernetes snapshot,
+including hosted control-plane namespaces. Use vpc-traffic-rules to verify the network plugin enforces
+policy.
+
+**Test** Require default-deny ingress and egress for namespaces with workloads, isolate hosted control
+planes, and restrict gateway-backed workloads to their declared paths. Flag unapproved externally exposed
+Services. Metrics can corroborate observed scope.
+
+### `node-os-vulnerabilities`
+
+**KSIs** `SCR-MON`, `SVC-EIS`
+
+**Evidence** Read Inspector v2 coverage and findings for running EC2 nodes. For an unsupported node OS,
+match each running AMI to its build-time scan and findings.
+
+**Test** Each node needs recent scan evidence, with active Inspector coverage and a scan within 24 hours
+when supported. Flag uncovered nodes and fixable critical findings past their deadline.
+
+### `privileged-alert-followup`
+
+**KSIs** `IAM-SUS`
+
+**Evidence** Join dated privileged-identity violations from the compliance runner to CloudTrail
+containment events or attributable incident closure records. Use the approved responder roster and SLA.
+
+**Test** Require each alert to have verified containment or a closure by a named human responder within
+the agreed window.
+
+### `protection-effectiveness-probe`
+
+**KSIs** `CNA-RVP`
+
+**Evidence** Run scheduled, enrolled test requests against the declared REST APIs and telemetry write
+route. Compare the response codes with the access-log records for the same requests.
+
+**Test** Unsigned requests must receive 403 and an enrolled burst above the limit must receive 429. Flag
+unexpected responses or missed runs.
+
+### `restore-drill-results`
+
+**KSIs** `RPL-TRC`
+
+**Evidence** Read AWS Backup restore tests and hosted-cluster etcd drill results. Correlate recovery
+points, CloudTrail initiation and resource availability with a validation record stored outside the drill
+job's write access.
+
+**Test** Each store needs a successful drill within its interval. Verify RTO, RPO and restored data or
+service checks, and corroborate cleanup of scratch copies.
+
+### `security-findings-triaged`
+
+**KSIs** `CNA-MAT`, `CNA-RNT`, `CNA-RVP`, `IAM-SUS`, `MLA-RVL`, `SVC-EIS`
+
+**Evidence** Collect GuardDuty, Inspector and declared Security Hub findings, CloudWatch alarm
+transitions and their CloudTrail or incident history. Verify delivery and acknowledgment of the scheduled
+sample finding.
+
+**Test** Require attributable triage with a reason within the SLA and closure or an approved exception by
+the severity deadline. A stale feed or missing notification sample is incomplete.
+
+### `suspicious-activity-response`
+
+**KSIs** `IAM-SUS`
+
+**Evidence** Join GuardDuty findings, EventBridge delivery, containment records from AWS, the IdP and
+operator service, and scheduled drill results. Include each declared privileged-principal class.
+
+**Test** A high-severity finding must trigger verified containment within the SLA. Require a working
+route and a periodic drill for each class, such as revoking a session or removing an EKS grant. Flag
+unreasoned archive actions and missed drills.
+
+### `workload-privileges`
+
+**KSIs** `CNA-DFP`, `CNA-EIS`, `CNA-IBP`, `CNA-MAT`
+
+**Evidence** Read pod security contexts, namespace Pod Security Admission labels and
+ValidatingAdmissionPolicy bindings from the Kubernetes snapshot. Compare workload settings with the
+applicable Pod Security Standards and scoped exceptions.
+
+**Test** Flag privileged settings, host namespaces or hostPath, unapproved capabilities, root execution
+or missing seccomp. Flag absent enforcement labels or policy bindings and expired exceptions.

@@ -4,22 +4,21 @@
 against Red Hat Advanced Cluster Security (RHACS). It lists what RHACS would add, what it would cost, the
 alternatives, and the questions that decide it.
 
-Product facts were checked against Red Hat's public documentation for RHACS 5.0 (current release) and the support
+Product facts were checked against Red Hat's public documentation for RHACS 5.0 and the support
 matrix ([access.redhat.com/articles/7045053](https://access.redhat.com/articles/7045053)). Platform facts come from
 the platform code. Nothing was tested on a live cluster.
 
 ## Why the question matters
 
-The compliance runner reads AWS APIs, GitHub, CodePipeline, Prowler and the platform's Prometheus through its
-metrics gateway. It has no access to the Kubernetes API of any cluster, and the EKS endpoints are private-only.
-Two consequences:
+The runner collects AWS, GitHub and pipeline evidence and queries Prometheus through the metrics gateway.
+The EKS endpoints are private, so Kubernetes state collection needs an in-VPC reader.
 
 - **Blind spots inside the clusters.** Pod security settings, RBAC, admission decisions, runtime behavior and
-  image signatures are invisible to the runner. Planned checks see the clusters only through kube-state-metrics.
+  image signatures need the Kubernetes snapshot, audit logs, or image verification.
 - **Weak evidence where it does see.** Metric series are not bound to the identity of the cluster that wrote
   them, so metrics-based checks count only as corroboration until the write path is restricted.
 
-RHACS is one way to close both. It is not the only one (see [Alternatives](#alternatives)).
+RHACS adds several of these evidence sources through its API.
 
 ## What RHACS would add on EKS
 
@@ -57,13 +56,13 @@ the clusters (`IAM-ELP`), and runtime signals for suspicious activity and the SI
 
 ## Alternatives
 
-The quality-first reassessment of the [KSI check plan](ksi-check-plan.md) compared these options KSI by KSI. Its
-finding: **no KSI needs RHACS to reach an adequate verdict.** The combination below covers the in-cluster layer, with
-less new privileged software and no undocumented FIPS status.
+The [KSI check plan](ksi-check-plan.md) uses the read-only snapshot, built-in admission policy, GuardDuty,
+Inspector and image verification for in-cluster evidence. These sources also support the platform if RHACS
+is adopted for runtime detection or network analysis.
 
-| Option | Covers | Reassessment verdict |
+| Option | Covers | Role in the plan |
 |---|---|---|
-| Read-only Kubernetes snapshot collector inside each VPC (ClusterRole without Secrets, EKS access entry, FIPS-validated client) | RBAC, pod security settings and Pod Security labels, NetworkPolicy specs, Services, Argo CD Applications, HostedClusters (encryption, HA, audit), on regional and management clusters and hosted control-plane namespaces | **Do.** The primary in-cluster state source: exact and unforgeable. A new standing read principal to govern. |
+| Read-only Kubernetes snapshot collector inside each VPC (ClusterRole without Secrets, EKS access entry, FIPS-validated client) | RBAC, pod security settings and Pod Security labels, NetworkPolicy specs, Services, Argo CD Applications, HostedClusters (encryption, HA, audit), on regional and management clusters and hosted control-plane namespaces | **Do.** The primary in-cluster state source. A new standing read principal to govern. |
 | Built-in Pod Security Admission and ValidatingAdmissionPolicy | Preventive rules (registry allowlist, digest pins, no privileged or host access, no stray load balancers, HostedCluster encryption); results in the EKS audit log | **Do** (built into EKS, no new component). Kyverno skipped: a new privileged webhook with no documented FIPS build. |
 | GuardDuty EKS audit-log monitoring | AWS-generated detection on Kubernetes audit events, per cluster | **Do.** The runtime agent (privileged DaemonSet, undocumented FIPS status) is a separate decision. |
 | Inspector v2 | Node OS packages, ECR images, Lambda | **Do** for nodes and ECR. Images from quay.io and Red Hat registries need the runner-side verifier. |
@@ -80,8 +79,8 @@ decision.
    inside the FedRAMP boundary.
 2. Where would Central run, at what support level: on EKS ("Limited"), on an OpenShift cluster, or as the Cloud
    Service (outside the boundary)?
-3. Is runtime process detection or an observed-flow network graph worth RHACS's costs, given that the alternatives
-   already bring every KSI to adequate?
+3. Is runtime process detection or an observed-flow network graph worth RHACS's costs alongside the
+   planned in-cluster evidence sources?
 4. What is the licensing cost at the expected node count, including hosted control-plane slot nodes?
 5. Who operates Central, its database and its upgrades?
 
