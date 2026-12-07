@@ -14,7 +14,11 @@ verified in the target environment as each check is implemented.
 |---|---|---|
 | 1 · 61 checks | AWS APIs, GitHub, CodePipeline, Prometheus and CloudWatch Logs Insights | Extend the seven existing checks. Collect change-logging evidence from CloudTrail, CloudWatch Logs, CloudWatch alarms and SNS. Add enabled-region and EKS discovery and grant scoped Logs Insights query access to EKS audit and API Gateway access logs. Start the private evidence registers alongside those readers. |
 | 2 · 10 checks | Additional evidence access | Add access to GitHub security data, Prow results, private registries, role membership, operator and authorization records, and CloudTrail log archives. |
-| 3 · 17 checks | New evidence producers and controls | Deploy read-only Kubernetes snapshots, central log delivery, and findings feeds. Add drift runs, backup and restore tests, containment drills, and scheduled probes. |
+| 3 · 17 checks | New evidence producers and controls | Deploy read-only Kubernetes snapshots, central log delivery, and findings feeds. Add drift runs, backup and restore tests, containment drills, and API protection probes. |
+
+In Wave 1, use API Gateway access logs to review customer API requests. Read deployed network settings
+and schedule connection tests for allowed and denied paths in integration. Use the Kubernetes snapshot
+to review deployed NetworkPolicies when it is available.
 
 Waves indicate when work starts. A check can ship the rules supported by current evidence and record the
 remaining gaps. For example, certificate renewal can start with ACM and add cert-manager when the snapshot
@@ -51,7 +55,7 @@ nodes and ECR images. Signature, provenance and SBOM checks cover running images
 | Decide or verify | Needed for |
 |---|---|
 | Boundary accounts and regions, including who owns exclusions, and which read roles can cover them. Confirm centralized AWS service coverage in integration. | Scope discovery, audit and detection evidence, and the optional FSBP baseline |
-| Owners and reviewers for the private registers. Approve expected entry points, network flows, retention, recovery objectives, and exception and remediation deadlines. | Checks that compare live state with approved expectations |
+| Owners and reviewers for the private registers. Approve expected entry points, network paths, retention, recovery objectives, and exception and remediation deadlines. | Checks that compare live state with approved expectations |
 | The privileged access path and the authentication-method attribute the identity provider can supply. | Just-in-time access and phishing-resistant sign-in evidence |
 | Where audit logs are retained, who can query them, which services review them, and where hosted control-plane audit logs are delivered. | Log access, review and protection evidence |
 | The required egress and service-to-service protections, including the TLS policies allowed in the boundary. | Traffic restrictions and communications validation |

@@ -234,12 +234,16 @@ Verify non-author approval for changes to the required check inventory and excep
 **KSIs** `CNA-RVP`, `MLA-ALA`, `MLA-RVL`, `SVC-VCM`
 
 **Evidence** Query both REST API access-log groups in CloudWatch Logs Insights and compare the log counts
-with API Gateway Count metrics for the same scope and interval. Read route and writer allowlists from the
-approved register.
+with API Gateway Count metrics for the same scope and interval. Use integration fields to identify
+forwarded requests. Consult Seaplane API application logs when investigating enrollment or Cedar denials.
+Read the declared RHOBS route policies and approved telemetry writer roles.
 
-**Test** Requests that reached the backend must carry an allowed caller ARN for the route. Unsigned or
-invalid requests must receive a 4xx. Require the expected hourly writer evidence and complete query
-coverage. Report 403, 429 and 5xx totals and check attribution of Loki reads.
+**Test** On both gateways, unsigned or invalid requests must receive a 4xx from the gateway before
+forwarding. Each request forwarded to Seaplane API must carry an authenticated AWS caller ARN. A
+signed request that Seaplane API denies for missing account enrollment or Cedar grants is an expected
+application denial. For RHOBS, verify each forwarded caller against the policy for its route, including
+the approved writer roles on telemetry write routes. Require expected hourly writer evidence and
+complete query coverage. Report 403, 429 and 5xx totals and check attribution of Loki reads.
 
 ### `hosted-cluster-teardown-complete`
 
@@ -405,16 +409,18 @@ and relevant WAF and load-balancer attributes.
 unauthorized public paths or ingress, an open default security group, and missing required WAF or desync
 protection. Reconcile accounts and enabled regions against inventory before crediting coverage.
 
-### `network-flow-review`
+### `network-path-probes`
 
-**KSIs** `CNA-RNT`, `CNA-ULN`, `SVC-VCM`
+**KSIs** `CNA-RNT`, `CNA-ULN`
 
-**Evidence** Query delivered VPC flow logs in CloudWatch Logs Insights for each in-scope VPC over the UTC
-day. Match ENIs, HCP slot CIDRs, subnet roles and ports to the approved flow and exposure registers.
+**Evidence** Run scheduled connection tests from declared workloads or subnets. Read the results from
+the platform job and match the source, destination, protocol and port to the approved network paths.
+Include allowed and denied ingress, egress, cross-namespace and cross-HCP-slot paths where applicable.
 
-**Test** Flag accepted undeclared inbound traffic, traffic between isolated HCP slots, and component
-paths or egress outside the approved register. Require flow-log coverage and a positive observation for
-each VPC.
+**Test** Flag a successful connection on a denied path or a failed connection on an allowed path when
+the probe and destination are healthy. Before crediting a blocked path, verify that the source ran the
+test and the destination responded over an approved path in the same run. Mark missing or stale
+results, untested paths and failed probe controls as incomplete.
 
 ### `no-long-term-keys`
 
@@ -566,8 +572,8 @@ keys with the approved deletion waiting period. Apply only reviewed backup exclu
 **KSIs** `MLA-LET`
 
 **Evidence** Read EKS control-plane logging, API Gateway stage log destinations and fields, ELB
-access-log attributes, EC2 VPC flow logs, Aurora log exports and CloudFront log delivery. Read CloudTrail
-event selectors for the declared DynamoDB control tables.
+access-log attributes, Aurora log exports and CloudFront log delivery. Read CloudTrail event selectors
+for the declared DynamoDB control tables.
 
 **Test** Reconcile each live resource with the approved log inventory or an explicit exclusion. Require
 the listed event types and approved destinations. A confirmed missing configuration fails. Incomplete
@@ -927,8 +933,9 @@ missing plan or inventory evidence.
 **KSIs** `CNA-MAT`, `CNA-RNT`, `CNA-ULN`, `SVC-VCM`
 
 **Evidence** Read namespace, pod, NetworkPolicy and Service objects from the Kubernetes snapshot,
-including hosted control-plane namespaces. Use vpc-traffic-rules to verify the network plugin enforces
-policy.
+including hosted control-plane namespaces. Use [vpc-traffic-rules](#vpc-traffic-rules) to confirm that
+the network plugin has policy enforcement enabled and [network-path-probes](#network-path-probes) to
+verify connectivity on the tested paths.
 
 **Test** Require default-deny ingress and egress for namespaces with workloads, isolate hosted control
 planes, and restrict gateway-backed workloads to their declared paths. Flag unapproved externally exposed
