@@ -10,9 +10,6 @@ source .venv/bin/activate
 pip install -r requirements.txt
 go install github.com/open-policy-agent/conftest@v0.71.1
 go install cuelang.org/go/cmd/cue@v0.17.1
-uv venv --python 3.12 ~/.local/share/rsc-prowler
-uv pip install --python ~/.local/share/rsc-prowler/bin/python "prowler==5.52.0"
-export RSC_PROWLER="$HOME/.local/share/rsc-prowler/bin/prowler"
 make test
 ```
 

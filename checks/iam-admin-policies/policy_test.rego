@@ -50,3 +50,9 @@ test_inventory_gap_preserves_known_finding_from_other_subject if {
 	some msg in result
 	endswith(msg, "[rule: iam-admin.unrestricted-grant]")
 }
+
+test_global_deny_of_an_admin_action_rules_out_unrestricted_access if {
+	bounded := object.union(principal, {"explicit_deny": true, "denied_admin_action": "iam:CreateUser"})
+	result := deny with input as sample(bounded, [])
+	count(result) == 0
+}

@@ -7,12 +7,16 @@ from unittest.mock import patch
 CHECK = Path(__file__).resolve().parent
 ADMIN = {"Statement": {"Effect": "Allow", "Action": "*", "Resource": "*"}}
 BROAD_TRUST = {"Effect": "Allow", "Action": "sts:Assume*", "Principal": {"AWS": ["*"]}}
+ZOA_ROLE = "example-zoa-bg-aws-elevated"
+ACCOUNT = "1" * 12
+LAMBDA_ARN = f"arn:aws:iam::{ACCOUNT}:role/example-zoa-lambda"
 
 
 class FakeAws:
-    def __init__(self, role_settings, policy=ADMIN):
+    def __init__(self, role_settings, policy=ADMIN, name="example-role"):
         self.role_settings = role_settings
         self.policy = policy
+        self.name = name
         self.calls = []
 
     def call(self, service, op, *args):
@@ -23,16 +27,17 @@ class FakeAws:
             return {
                 "Policies": [],
                 "RoleDetailList": [
-                    {"RoleName": "example-role", "RoleId": "example-id", "AttachedManagedPolicies": [],
+                    {"RoleName": self.name, "RoleId": "example-id", "AttachedManagedPolicies": [],
                      "RolePolicyList": [{"PolicyName": "example-policy", "PolicyDocument": self.policy}]},
                     {"RoleName": "ordinary-role", "RoleId": "ordinary-id", "AttachedManagedPolicies": [],
                      "RolePolicyList": []},
                 ],
             }
-        assert op == "get-role" and args == ("--role-name", "example-role")
+        assert op == "get-role" and args == ("--role-name", self.name)
         if isinstance(self.role_settings, Exception):
             raise self.role_settings
-        return {"Role": {"RoleName": "example-role", "RoleId": "example-id", **self.role_settings}}
+        return {"Role": {"RoleName": self.name, "RoleId": "example-id",
+                         "Arn": f"arn:aws:iam::{ACCOUNT}:role/{self.name}", **self.role_settings}}
 
 
 class TrustCollector(unittest.TestCase):
@@ -68,3 +73,27 @@ class TrustCollector(unittest.TestCase):
         role, = self.collect(FakeAws({"AssumeRolePolicyDocument": {"Statement": BROAD_TRUST}}))["roles"]
         self.assertIsNone(role["max_session_duration"])
         self.assertEqual(role["wildcard_trust"], "unconditional")
+
+    def test_collects_settings_when_privilege_is_unresolved(self):
+        condition = {"Bool": {"aws:MultiFactorAuthPresent": "true"}}
+        aws = FakeAws({"MaxSessionDuration": 7200, "AssumeRolePolicyDocument": {"Statement": BROAD_TRUST}},
+                      policy={"Statement": {**ADMIN["Statement"], "Condition": condition}})
+        role, = self.collect(aws)["roles"]
+        self.assertTrue(role["privilege_unresolved"])
+        self.assertEqual(role["max_session_duration"], 7200)
+        self.assertEqual(role["wildcard_trust"], "unconditional")
+
+    def test_zoa_role_trust_is_checked_even_with_scoped_identity_denies(self):
+        policy = {"Statement": [
+            {"Effect": "Allow", "NotAction": "iam:*", "Resource": "*"},
+            {"Effect": "Deny", "Action": "s3:DeleteBucket", "Resource": "arn:aws:s3:::example-archive"},
+        ]}
+        for principals, expected in (([LAMBDA_ARN], "match"),
+                                     ([LAMBDA_ARN, f"arn:aws:iam::{ACCOUNT}:root"], "mismatch")):
+            with self.subTest(expected=expected):
+                trust = {"Effect": "Allow", "Action": "sts:AssumeRole", "Principal": {"AWS": principals}}
+                aws = FakeAws({"MaxSessionDuration": 3600, "AssumeRolePolicyDocument": {"Statement": trust}},
+                              policy=policy, name=ZOA_ROLE)
+                role, = self.collect(aws)["roles"]
+                self.assertEqual(role["zoa_lambda_trust"], expected)
+                self.assertEqual(role["problems"], [])

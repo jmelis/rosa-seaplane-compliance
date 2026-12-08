@@ -17,8 +17,7 @@ See the [collector source index](collectors.md) for existing readers and where t
 - Prow approval uses labels and non-author commands before the merge. Read comments and review bodies. GitHub's review decision alone misses these approvals.
 - Page merged pull requests by update time until the earliest update is older than the UTC day.
 - A private repository needs Commit statuses read. Treat required check runs the token cannot see as incomplete.
-- Inspect what each Prowler check measures before relying on it. Its IAM key checks can pass with an active long-term key. Keep the version pin and the reasons for selecting or rejecting checks.
-- Missing Prowler findings, MANUAL outcomes and an unreachable target require explicit handling. A complete day with zero events can pass.
+- Handle missing evidence and unreachable targets explicitly. A complete day with zero events can pass.
 - CloudTrail LookupEvents accepts one filter at a time, up to 50 events per call, at two calls per second per account and region. It covers 90 days of management events. Filter by key or user. Drop events exactly at the exclusive end of the day.
 - Guard every Rego denial. Every policy can be evaluated against another check's fixture.
 - In Bash, capture the command status immediately. After an `if`, `$?` can be zero. Commands inside functions called by `if` need explicit error handling.

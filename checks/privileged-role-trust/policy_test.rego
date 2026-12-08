@@ -39,3 +39,24 @@ test_conditioned_wildcard_is_incomplete if {
 	some msg in result
 	endswith(msg, "[rule: privileged-trust.conditioned-wildcard]")
 }
+
+test_zoa_role_with_unexpected_trust_fails if {
+	drift := object.union(role, {"zoa_lambda_trust": "mismatch"})
+	result := deny with input as sample(drift)
+	count(result) == 1
+	some msg in result
+	endswith(msg, "[rule: privileged-trust.zoa-lambda-principal]")
+}
+
+test_unresolved_privilege_preserves_settings_without_claiming_a_violation if {
+	candidate := object.union(role, {
+		"privilege_unresolved": true,
+		"max_session_duration": 7200,
+		"wildcard_trust": "unconditional",
+		"problems": ["administrator-equivalent permissions could not be determined"],
+	})
+	result := deny with input as sample(candidate)
+	count(result) == 1
+	some msg in result
+	endswith(msg, "[rule: privileged-trust.evidence-unverified]")
+}

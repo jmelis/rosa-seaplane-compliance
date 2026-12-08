@@ -45,7 +45,7 @@ fedramp/        Synced rules, schemas and their provenance
 sdr/            Package metadata, KSI drafts, rule entries and exclusions
 checks/         One folder per check
 environments/   Repositories, accounts, pipelines and clusters
-collectors/     Shared collectors for AWS, GitHub, Prometheus and Prowler
+collectors/     Shared collectors for AWS, GitHub and Prometheus
 lib/            Shared UTC event windows
 tool/           Collection, evaluation, history and reporting
 trustcenter/    Local append-only publisher

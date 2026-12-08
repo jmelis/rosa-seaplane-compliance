@@ -9,7 +9,7 @@ The [event window](../lib/day_window.py) includes the start of the selected UTC 
 | Source | Code | Evidence returned |
 |---|---|---|
 | AWS IAM | [iam.py](../collectors/aws/iam.py) | Credential reports, users’ access keys, root key presence and last-use records |
-| AWS IAM policy metadata | [iam_policy.py](../collectors/aws/iam_policy.py) | Direct administrator grants, constraints, trust policies and configured session duration |
+| AWS IAM policy metadata | [iam_policy.py](../collectors/aws/iam_policy.py) | Direct administrator grants, action exclusions, trust policies and configured session duration |
 | AWS CloudTrail | [cloudtrail.py](../collectors/aws/cloudtrail.py) | Regional event samples for a key or the root user, with counts and search coverage |
 | AWS CodePipeline | [codepipeline.py](../collectors/aws/codepipeline.py) | Pipeline executions and applied revisions |
 | AWS CloudWatch Logs Insights | [logs_insights.py](../collectors/aws/logs_insights.py) | Completed query rows and scan statistics for one approved log group and time window |
@@ -26,7 +26,7 @@ The [event window](../lib/day_window.py) includes the start of the selected UTC 
 | AWS boundary discovery | [boundary.py](../collectors/aws/boundary.py) | Account identity, region availability, clusters, and pipelines |
 | AWS S3 policy exposure | [s3_policy.py](../collectors/aws/s3_policy.py) | S3 bucket inventory and the provider's public policy classification |
 | Prometheus through AWS API Gateway | [prometheus.py](../collectors/prometheus.py), [gateway.py](../collectors/aws/gateway.py), [sigv4.py](../collectors/aws/sigv4.py) | Instant and range query results from the regional metrics gateway |
-| Prowler | [prowler.py](../collectors/prowler.py) | Findings from the pinned scanner and selected checks in [prowler.yaml](../checks/change-logging/prowler.yaml) |
+| CloudTrail change logging | [change-logging collector](../checks/change-logging/collect) | Trail status, management event selectors, and the metric filter and alarm on each trail's CloudWatch Logs destination |
 
 Each source collector can be called independently of a check. For a single-source example, [no-long-term-keys/collect](../checks/no-long-term-keys/collect) reads an IAM credential report, takes its normalized list of principals, and adds the target and collection timestamps.
 

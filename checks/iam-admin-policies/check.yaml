@@ -8,12 +8,14 @@ requirements:
   why: Identifies explicit all-action, all-resource identity-policy grants.
 - id: KSI-IAM-ELP
   why: Checks directly assigned IAM policies for administrator permissions exceeding least privilege.
-description: Inventories directly assigned inline and managed policies on IAM users, groups and
-  roles. Reports unconditional grants of every action on every resource.
+description: Reads directly assigned inline policies and default managed policy versions for IAM users,
+  groups and roles. Reports unrestricted administrator grants and distinguishes broad grants that
+  omit a known administrator action.
 limits:
 - The inventory covers ordinary IAM principals. AWS service-linked roles are outside this scope.
 - Groups are evaluated as policy grant sources. Their member relationships and service-specific administrator permissions require separate evidence.
-- Conditions, permissions boundaries and explicit denies can constrain a broad grant. The check reports those cases as incomplete without an effective-permissions evaluation.
+- Combines unconditional, all-resource allows that restore excluded actions. A confirmed missing or globally denied administrator action rules out unrestricted access for the direct policies examined.
+- Conditions, permissions boundaries and scoped denies can constrain a broad grant. When the evidence does not establish their effect, the assessment is incomplete.
 - Organization controls, session and resource policies, and approval of administrator exceptions require separate evidence.
 rules:
   iam-admin.unrestricted-grant:

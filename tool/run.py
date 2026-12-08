@@ -13,8 +13,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-import yaml
-
 from . import checks, day, environment
 from .evaluate import evaluate
 from .fedramp import ROOT
@@ -163,9 +161,6 @@ def run(root, env, catalog, date):
         if any(runs.glob(f"*/{run_id}")):
             raise ValueError("a run with this start time already exists")
         versions = {"conftest": conftest_version()}
-        prowler = root / "checks/change-logging/prowler.yaml"
-        if prowler.exists():
-            versions["prowler"] = yaml.safe_load(prowler.read_text())["prowler-version"]
         record = dict(run_id=run_id, environment=env["name"], covers_date=date, started_at=started,
                       tools=versions, checks={})
         for key, check in catalog.items():

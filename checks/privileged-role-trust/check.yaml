@@ -5,11 +5,12 @@ targets: accounts
 frequency: daily
 requirements:
 - id: KSI-IAM-JIT
-  why: Checks the configured session duration and wildcard trust of IAM roles with direct administrator permissions.
-description: Identifies IAM roles with direct all-action, all-resource policy grants. Checks
-  their configured maximum session duration and unrestricted trust for wildcard IAM principals.
+  why: Checks configured session duration and assume-role trust for roles with broad IAM permissions.
+description: Reads IAM trust and maximum session duration for roles with broad direct grants and for
+  ZOA elevated break-glass roles. Checks for wildcard trust and verifies that ZOA elevated roles
+  trust their corresponding Lambda execution role.
 limits:
-- Covers ordinary IAM roles with a direct all-action, all-resource identity grant. AWS service-linked roles and other ways of becoming privileged require separate evidence.
+- Covers broad, all-resource identity grants, including grants with action exclusions. AWS service-linked roles and other ways of becoming privileged require separate evidence.
 - Conditions, permissions boundaries and identity-policy explicit denies can make privilege classification incomplete. Effective-permissions evaluation requires the complete set of applicable IAM controls.
 - Maximum session duration is a property of the role configuration. Observed session lengths require separate evidence.
 - The approved broker and pipeline paths, SourceIdentity and ticket attribution, and exception expiry require a private baseline.
@@ -22,6 +23,10 @@ rules:
     kind: violation
     title: A privileged role has an unconditional wildcard IAM trust grant
     fix: Restrict the role's assume-role trust to the approved principals.
+  privileged-trust.zoa-lambda-principal:
+    kind: violation
+    title: A ZOA elevated role has unexpected assume-role trust
+    fix: Reconcile the deployed trust with the same-account ZOA Lambda execution role declared by the platform Terraform.
   privileged-trust.conditioned-wildcard:
     kind: incomplete
     title: A privileged role's wildcard trust requires review

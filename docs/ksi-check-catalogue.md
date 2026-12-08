@@ -72,14 +72,14 @@ rules can run independently while the snapshot is pending.
 
 **KSIs** `CMT-LMC`, `MLA-RVL`
 
-**Evidence** Read CloudTrail trail status and event selectors, CloudWatch Logs metric filters, CloudWatch
-alarm settings and history, and SNS subscriptions. Trace each expected trail and log group to its alarm
-and notification topic.
+**Evidence** Read CloudTrail trail status and event selectors. Follow each trail's CloudWatch Logs
+destination to its metric filters and the alarms attached to those metrics.
 
-**Test** Each in-scope account needs an active multi-region trail for read and write management events
-and DynamoDB data events on the declared control tables. Require filters and active alarms for trail
-changes and selected IAM, authentication, security-group and KMS events. Check confirmed recipients
-against the approved list and verify the scheduled test alarm through SNS delivery metrics.
+**Test** In each configured region, verify an active multi-region trail records management writes and
+has an enabled alarm for the metric emitted on CreateTrail, UpdateTrail, DeleteTrail, StartLogging and
+StopLogging events. An organization trail can satisfy the test. A log group owned by another account
+requires evidence from its owner. Notification delivery, other change types and data events require
+separate evidence.
 
 ### `changes-deployed`
 
