@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 
 FOLDER = Path(__file__).resolve().parent
@@ -14,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from cluster_activity_fakes import install_register
 
 sys.path.insert(0, str(ROOT))
+from collectors.aws import service_audit, zoa
 from collectors.aws.cluster_activity import binding_matches
 
 TOTALS = json.loads((FOLDER / "fixtures" / "pass.json").read_text())["regions"][0]["clusters"][0]["audit"]["totals"]
@@ -170,3 +172,58 @@ class AuditCollector(unittest.TestCase):
         cluster = self.collect("raw-field")
         self.assertIsNone(cluster["audit"])
         self.assertEqual(cluster["problems"], ["unexpected audit summary fields"])
+
+
+class ReviewedControllerChanges(unittest.TestCase):
+    def test_temporary_binding_requires_the_released_role_rules_and_cleanup(self):
+        execution_id = "7f6a90a4-07c7-41e2-a8a0-7ee6d5176196"
+        name = f"zoa-exec-{execution_id}"
+        account = "1" * 12
+        actor = f"iam:arn:aws:iam::{account}:role/example-zoa-lambda"
+        role = {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name}
+        rules = [{"apiGroups": [""], "resources": ["pods"], "verbs": ["get"]}]
+        window = {"start": "2026-12-07T00:00:00Z", "end": "2026-12-08T00:00:00Z"}
+        change = {"audit_id": "binding", "time": window["start"], "received_at": "2026-12-07T00:00:00.600Z",
+                  "actor": actor, "impersonated_user": "", "verb": "create", "role_ref": role, "name": name,
+                  "resource": "rolebindings", "namespace": "example", "approved_by": None,
+                  "subjects": [{"kind": "ServiceAccount", "name": name, "apiGroup": "", "namespace": "zoa-jobs"}]}
+        scope = {"id": "test-zoa-binding", "actor": actor, "starts": window["start"], "expires": window["end"],
+                 "target": {"resource": "rolebindings", "namespace": "example"},
+                 "zoa-action": {"name": "example_action", "revision": "a" * 40, "approval": "none", "role-rules": rules}}
+        execution = {"revision": "a" * 7, "targetCluster": "example", "executionMode": "sync", "scope": "kube",
+                     "operator": "example", "action": "example_action", "status": "succeeded",
+                     "dispatchedAt": window["start"], "completedAt": "2026-12-07T00:00:03Z"}
+        role_event = {"resource": "roles", "object_namespace": "example", "object_name": name, "actor_id": actor}
+        created = dict(role_event, audit_id="role-create", uid="role-uid", verb="create",
+                       received_at="2026-12-07T00:00:00.300Z", completed_at="2026-12-07T00:00:00.400Z",
+                       rules=json.dumps(rules))
+        deleted = dict(role_event, audit_id="role-delete", verb="delete", received_at="2026-12-07T00:00:02Z")
+        for rows, expected in (([created, deleted], scope["id"]), ([created], None),
+                               ([dict(created, rules=json.dumps([dict(rules[0], verbs=["get", "delete"])])), deleted], None)):
+            with self.subTest(expected=expected), patch.object(zoa, "read_execution", return_value=execution), \
+                    patch.object(zoa.logs_insights, "query", return_value={"rows": rows}):
+                event = dict(change)
+                zoa.classify_bindings(object(), object(), "us-east-1", "example", "table", window, "", [event], [scope])
+                self.assertEqual(event["approved_by"], expected)
+
+    def test_router_exposure_requires_the_exact_owner_and_scheme(self):
+        owner_uid = "e75b762c-d4ba-4961-a681-19aabd20679c"
+        start, end = "2026-12-07T00:00:00Z", "2026-12-08T00:00:00Z"
+        actor = "kubernetes:system:serviceaccount:example:control-plane-operator"
+        scope = {"id": "private-router", "actor": actor, "verbs": ["create"], "starts": start, "expires": end,
+                 "kind": "router-service", "target": {"namespace": "example", "name": "private-router"},
+                 "router-service": {"scheme": "internal", "owner-name": "hcp", "owner-uid": owner_uid}}
+        owner = {"apiVersion": "hypershift.openshift.io/v1beta1", "kind": "HostedControlPlane", "controller": True,
+                 "name": "hcp", "uid": owner_uid}
+        response = {"audit_id": "123", "timestamp_ms": str(int(datetime.fromisoformat(start).timestamp() * 1000)),
+                    "actor_id": actor, "verb": "create", "object_name": "private-router", "object_namespace": "example",
+                    "service_type": "LoadBalancer", "internal": "true", "scheme": "", "external_ips": "0",
+                    "ports": json.dumps([{"name": "https", "port": 443, "protocol": "TCP", "targetPort": "https"}]),
+                    "owners": json.dumps([owner])}
+        conditions = [({}, scope["id"]), ({"scheme": "internet-facing"}, None),
+                      ({"owners": json.dumps([dict(owner, uid="different")])}, None), ({"external_ips": "1"}, None)]
+        for changes, expected in conditions:
+            with self.subTest(changes=changes), patch.object(service_audit.logs_insights, "query",
+                                                             return_value={"rows": [dict(response, **changes)]}):
+                row, = service_audit.collect(object(), "us-east-1", "group", {"start": start, "end": end}, "", 1, [scope])
+                self.assertEqual(row["approved_by"], expected)

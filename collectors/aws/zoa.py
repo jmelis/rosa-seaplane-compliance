@@ -2,8 +2,9 @@
 
 import json
 import re
+from collections import defaultdict
 
-from collectors.aws import logs_insights
+from collectors.aws import cluster_activity, logs_insights
 from collectors.runtime import CollectionError
 from lib.day_window import parse_time
 
@@ -13,6 +14,16 @@ EXECUTION_FIELDS = (
 )
 EXECUTION_USERNAME = r"^system:serviceaccount:zoa-jobs:zoa-exec-([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$"
 WRITE_IDENTITY = f"(username like /{EXECUTION_USERNAME}/ or impersonated_user like /{EXECUTION_USERNAME}/)"
+ROLE_EVENTS = r'''
+| filter successful = 1 and dry_run = 0 and api_group = "rbac.authorization.k8s.io"
+    and resource like /^(roles|clusterroles)$/ and subresource = "" and object_name like /^zoa-exec-/
+    and verb like /^(create|update|patch|delete|deletecollection)$/
+| fields e.auditID as audit_id, e.requestReceivedTimestamp as received_at, e.stageTimestamp as completed_at,
+         coalesce(e.responseObject.metadata.uid, e.responseObject.details.uid, e.objectRef.uid, "") as uid,
+         jsonStringify(e.responseObject.rules) as rules
+| display audit_id, received_at, completed_at, uid, actor_id, impersonated_user, resource, object_namespace,
+          object_name, verb, rules
+'''
 
 
 def read_execution(aws, region, table, execution_id):
@@ -38,6 +49,14 @@ def read_execution(aws, region, table, execution_id):
     if execution.get("executionId") != execution_id:
         raise CollectionError("ZOA execution ID does not match the requested ID")
     return execution
+
+
+def execution_source(config, region):
+    sources = [(account["name"], account["zoa_execution_tables"][region]) for account in config["accounts"]
+               if region in account["zoa_execution_tables"]]
+    if len(sources) != 1:
+        raise CollectionError("expected one ZOA execution table for the region")
+    return sources[0]
 
 
 def correlate_writes(aws, reader, region, cluster, table, window, expression, count):
@@ -120,3 +139,98 @@ def _execution_matches(record, cluster, mode, received_at):
         return parse_time(record["dispatchedAt"]) <= parse_time(received_at) <= parse_time(record["completedAt"])
     except (KeyError, ValueError):
         return False
+
+
+def _binding_execution_id(change):
+    match = re.fullmatch(EXECUTION_USERNAME, f"system:serviceaccount:zoa-jobs:{change['name']}")
+    expected_role = "Role" if change["resource"] == "rolebindings" else "ClusterRole"
+    if (match and change["verb"] == "create" and not change["impersonated_user"]
+            and change["role_ref"] == {"apiGroup": "rbac.authorization.k8s.io", "kind": expected_role,
+                                      "name": change["name"]}
+            and change["subjects"] == [{"kind": "ServiceAccount", "name": change["name"], "apiGroup": "",
+                                        "namespace": "zoa-jobs"}]):
+        return match[1]
+    return None
+
+
+def _ruleset(rules):
+    fields = {"apiGroups", "resources", "verbs"}
+    if not isinstance(rules, list) or not rules:
+        raise ValueError("invalid role rules")
+    normalized = []
+    for rule in rules:
+        if (not isinstance(rule, dict) or set(rule) != fields
+                or any(not isinstance(values, list) or not values or not all(isinstance(v, str) for v in values)
+                       for values in rule.values())):
+            raise ValueError("invalid role rules")
+        normalized.append(tuple(tuple(sorted(rule[key])) for key in sorted(fields)))
+    return sorted(normalized)
+
+
+def _role_lifecycle(role_events, change, execution):
+    if len(role_events) != 2 or {row.get("verb") for row in role_events} != {"create", "delete"}:
+        return None
+    created = next(row for row in role_events if row["verb"] == "create")
+    deleted = next(row for row in role_events if row["verb"] == "delete")
+    if (any(row.get("actor_id") != change["actor"] or row.get("impersonated_user") or not row.get("audit_id")
+            for row in role_events) or not created.get("uid") or deleted.get("uid", "") not in {"", created["uid"]}):
+        return None
+    try:
+        if not (parse_time(execution["dispatchedAt"]) <= parse_time(created["received_at"])
+                <= parse_time(created["completed_at"]) <= parse_time(change["received_at"])
+                <= parse_time(deleted["received_at"])):
+            return None
+        rules = _ruleset(json.loads(created["rules"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return created["audit_id"], deleted["audit_id"], rules
+
+
+def classify_bindings(aws, reader, region, cluster, table, window, events, changes, scopes):
+    """Verify temporary ZOA grants against the execution and the reviewed release's role rules."""
+    candidates = []
+    for change in changes:
+        if change["approved_by"] is not None or not change.get("received_at"):
+            continue
+        execution_id = _binding_execution_id(change)
+        applicable = [entry for entry in scopes if entry["actor"] == change["actor"]
+                      and entry["starts"] <= change["time"] < entry["expires"]
+                      and all(entry["target"][key] == change[key] for key in ("resource", "namespace"))]
+        if execution_id and applicable:
+            candidates.append((change, execution_id, applicable))
+    if not candidates:
+        return
+    result = logs_insights.query(aws, region=region, log_group=f"/aws/eks/{cluster}/cluster",
+                                 start=window["start"], end=window["end"],
+                                 expression=events + cluster_activity.IDENTITY + ROLE_EVENTS, timeout_seconds=240)
+    role_events = defaultdict(list)
+    seen = set()
+    for row in result["rows"]:
+        audit_id = row.get("audit_id")
+        if not audit_id or audit_id in seen:
+            raise CollectionError("ZOA role evidence contains an invalid or repeated audit ID")
+        seen.add(audit_id)
+        role_events[(row["resource"], row["object_namespace"], row["object_name"])].append(row)
+    for change, execution_id, applicable in candidates:
+        execution = read_execution(reader, region, table, execution_id)
+        if (execution is None or execution.get("executionMode") not in {"sync", "async"}
+                or not _execution_matches(execution, cluster, execution["executionMode"], change["received_at"])):
+            continue
+        revision = execution.get("revision", "")
+        if re.fullmatch(r"[a-f0-9]{7,40}", revision) is None:
+            continue
+        matches = [entry for entry in applicable if entry["zoa-action"]["name"] == execution["action"]
+                   and entry["zoa-action"]["revision"].startswith(revision)]
+        if len({entry["zoa-action"]["revision"] for entry in matches}) != 1:
+            continue
+        resource = "roles" if change["resource"] == "rolebindings" else "clusterroles"
+        lifecycle = _role_lifecycle(role_events[(resource, change["namespace"], change["name"])], change, execution)
+        if lifecycle is None:
+            continue
+        create_id, delete_id, rules = lifecycle
+        for entry in matches:
+            if rules == _ruleset(entry["zoa-action"]["role-rules"]):
+                change["approved_by"] = entry["id"]
+                change["zoa"] = {"execution_id": execution_id, "action": execution["action"], "revision": revision,
+                                 "role_create_id": create_id, "role_delete_id": delete_id}
+                break

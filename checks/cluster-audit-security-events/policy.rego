@@ -47,7 +47,6 @@ deny contains msg if {
 review_labels := {
 	"admission_annotations": "admitted requests with policy annotations",
 	"pod_host_access": "pod writes with host namespace access",
-	"external_service_writes": "service writes involving external access",
 	"anonymous_nonhealth": "successful anonymous requests outside conventional health paths",
 }
 
@@ -67,6 +66,19 @@ deny contains msg if {
 	some counter, label in review_labels
 	cluster.audit.totals[counter] > 0
 	msg := with_rule("cluster-audit.review-required", sprintf("%s/%s: %d %s need review", [region.region, cluster.name, cluster.audit.totals[counter], label]))
+}
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	some cluster in region.clusters
+	approved := count([change |
+		some change in object.get(cluster.audit, "service_changes", [])
+		is_string(change.approved_by)
+	])
+	review := cluster.audit.totals.external_service_writes - approved
+	review > 0
+	msg := with_rule("cluster-audit.review-required", sprintf("%s/%s: %d service writes involving external access need review", [region.region, cluster.name, review]))
 }
 
 deny contains msg if {

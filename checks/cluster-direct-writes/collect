@@ -62,16 +62,11 @@ def collect_zoa(aws, config, target, region, window, cluster):
     count = audit["totals"]["zoa_identity_writes"]
     if not count:
         return
-    sources = [(account["name"], account["zoa_execution_tables"][region]) for account in config["accounts"]
-               if region in account["zoa_execution_tables"]]
     evidence = {"source": None, "writes": [], "problem": None}
     audit["zoa"] = evidence
-    if len(sources) != 1:
-        evidence["problem"] = "expected one ZOA execution table for the region"
-        return
-    owner, table = sources[0]
-    evidence["source"] = {"account": owner, "table": table}
     try:
+        owner, table = zoa.execution_source(config, region)
+        evidence["source"] = {"account": owner, "table": table}
         reader = aws if owner == target else Aws(readonly_profile(owner))
         evidence["writes"] = zoa.correlate_writes(
             aws, reader, region, cluster["name"], table, window, eks_audit.EVENTS + WRITE_FIELDS, count)

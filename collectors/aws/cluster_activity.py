@@ -134,9 +134,10 @@ def binding_changes(aws, region, group, window, events, count, entries):
         return []
     query = events + IDENTITY + "\n| filter " + BINDING_CHANGE + r'''
 | fields e.auditID as audit_id, toMillis(@timestamp) as timestamp_ms,
+         e.requestReceivedTimestamp as received_at,
          e.responseObject.roleRef.apiGroup as role_group, e.responseObject.roleRef.kind as role_kind,
          e.responseObject.roleRef.name as role_name, jsonStringify(e.responseObject.subjects) as subjects
-| display audit_id, timestamp_ms, actor_id, impersonated_user, verb, resource, object_namespace, object_name,
+| display audit_id, timestamp_ms, received_at, actor_id, impersonated_user, verb, resource, object_namespace, object_name,
           role_group, role_kind, role_name, subjects'''
     rows = logs_insights.query(aws, region=region, log_group=group, start=window["start"], end=window["end"],
                                expression=query, timeout_seconds=240)["rows"]
@@ -184,7 +185,7 @@ def binding_change(row):
         subjects = None
     role_ref = {"apiGroup": row.get("role_group", ""), "kind": row.get("role_kind", ""),
                 "name": row.get("role_name", "")}
-    return {"audit_id": audit_id, "time": time, "actor": row.get("actor_id", ""),
+    return {"audit_id": audit_id, "time": time, "received_at": row.get("received_at") or None, "actor": row.get("actor_id", ""),
             "impersonated_user": row.get("impersonated_user", ""), "verb": row.get("verb", ""),
             "resource": row.get("resource", ""), "namespace": row.get("object_namespace", ""),
             "name": row.get("object_name", ""), "role_ref": role_ref if all(role_ref.values()) else None,

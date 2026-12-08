@@ -58,13 +58,45 @@
         "namespace": {"$ref": "#/$defs/selector"}
       }
     },
+    "zoa-action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "revision", "approval", "role-rules"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "approval": {"const": "none"},
+        "role-rules": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["apiGroups", "resources", "verbs"],
+            "properties": {
+              "apiGroups": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+              "resources": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+              "verbs": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+            }
+          }
+        }
+      }
+    },
+    "router-service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scheme", "owner-name", "owner-uid"],
+      "properties": {
+        "scheme": {"enum": ["internal", "internet-facing"]},
+        "owner-name": {"$ref": "#/$defs/selector", "minLength": 1},
+        "owner-uid": {"type": "string", "format": "uuid"}
+      }
+    },
     "entry": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "kind", "actor", "target", "verbs", "starts", "expires", "source-reference"],
       "properties": {
         "id": {"$ref": "#/$defs/name"},
-        "kind": {"enum": ["controller-write", "binding", "operator-write"]},
+        "kind": {"enum": ["controller-write", "binding", "operator-write", "zoa-binding", "router-service"]},
         "actor": {
           "$ref": "#/$defs/identity",
           "pattern": "^(iam:arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:|kubernetes:)[A-Za-z0-9_@=,+./:-]+$",
@@ -87,6 +119,8 @@
         "impersonated-user": {"$ref": "#/$defs/identity"},
         "node-authenticated": {"const": true},
         "role-ref": {"$ref": "#/$defs/role-ref"},
+        "zoa-action": {"$ref": "#/$defs/zoa-action"},
+        "router-service": {"$ref": "#/$defs/router-service"},
         "subjects": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/subject"}}
       },
       "allOf": [
@@ -121,6 +155,51 @@
             }
           },
           "else": {"properties": {"role-ref": false, "subjects": false}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "zoa-binding"}}},
+          "then": {
+            "required": ["zoa-action"],
+            "properties": {
+              "audit-id": false,
+              "impersonated-user": false,
+              "verbs": {"const": ["create"]},
+              "target": {
+                "properties": {
+                  "api-group": {"const": "rbac.authorization.k8s.io"},
+                  "resource": {"enum": ["rolebindings", "clusterrolebindings"]},
+                  "subresource": {"const": ""},
+                  "name": false
+                },
+                "if": {"properties": {"resource": {"const": "rolebindings"}}},
+                "then": {"properties": {"namespace": {"minLength": 1}}},
+                "else": {"properties": {"namespace": {"const": ""}}}
+              }
+            }
+          },
+          "else": {"properties": {"zoa-action": false}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "router-service"}}},
+          "then": {
+            "required": ["router-service"],
+            "properties": {
+              "audit-id": false,
+              "impersonated-user": false,
+              "verbs": {"const": ["create"]},
+              "target": {
+                "required": ["name"],
+                "properties": {
+                  "api-group": {"const": ""},
+                  "resource": {"const": "services"},
+                  "subresource": {"const": ""},
+                  "namespace": {"minLength": 1},
+                  "name": {"enum": ["router", "private-router"]}
+                }
+              }
+            }
+          },
+          "else": {"properties": {"router-service": false}}
         }
       ]
     }

@@ -112,7 +112,10 @@ used to attribute Kubernetes audit events.
 **Evidence** Query each cluster's EKS audit stream in CloudWatch Logs Insights for the UTC day. Keep
 each successful binding change's audit ID, actor, verb, binding, namespace, resulting role reference
 and subjects in private evidence. Compare those fields with the approved binding scopes and
-time-bounded exceptions. For NetworkPolicy deletions, retain audit IDs that link the namespace
+time-bounded exceptions. For temporary ZOA bindings, compare the created role's permissions with the
+reviewed action revision and verify role cleanup. For HyperShift router Services, compare the actor,
+control-plane owner, scheme and HTTPS port with the reviewed publishing scope.
+For NetworkPolicy deletions, retain audit IDs that link the namespace
 controller's cleanup to the original namespace deletion and completed finalization of the same namespace UID.
 
 **Test** Flag recorded admission-policy violations, admitted pods using host namespaces, binding changes

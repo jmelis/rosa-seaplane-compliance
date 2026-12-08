@@ -80,6 +80,10 @@ def validate(name, text):
             if name == "cluster-activity":
                 if entry["expires"] <= entry["starts"]:
                     raise RegisterError("cluster activity has a reversed or empty approval window")
+                if entry["kind"] == "zoa-binding":
+                    version = entry["zoa-action"]["revision"]
+                    if f"/blob/{version}/" not in entry["source-reference"]:
+                        raise RegisterError("the ZOA binding source must reference the reviewed action revision")
                 continue
             if name == "entry-points":
                 resource = entry["resource"]

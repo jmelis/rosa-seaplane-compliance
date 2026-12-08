@@ -32,9 +32,37 @@ regions: [...{
 				namespace_delete_id:   string
 				namespace_finalize_id: string
 			}]
+			service_changes?: [...{
+				audit_id:          string
+				time:              string
+				actor:             string
+				impersonated_user: string
+				verb:              string
+				namespace:         string
+				name:              string
+				type:              string
+				scheme:            string
+				internal:          string
+				external_ips:      bool
+				ports: null | [...{
+					name?:       string
+					protocol?:   string
+					port?:       int
+					targetPort?: int | string
+				}]
+				owner: {
+					apiVersion?: string
+					kind?:       string
+					name?:       string
+					uid?:        string
+					controller?: bool
+				}
+				approved_by: null | string
+			}]
 			binding_changes?: [...{
 				audit_id:          string
 				time:              string
+				received_at?:      null | string
 				actor:             string
 				impersonated_user: string
 				verb:              string
@@ -53,6 +81,13 @@ regions: [...{
 					namespace: string
 				}]
 				approved_by: null | string
+				zoa?: {
+					execution_id:   string
+					action:         string
+					revision:       string
+					role_create_id: string
+					role_delete_id: string
+				}
 			}]
 			totals: {
 				admission_annotations:      int & >=0

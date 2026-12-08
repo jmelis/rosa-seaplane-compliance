@@ -13,10 +13,11 @@ description: Reviews positive hourly EKS audit evidence and counts selected admi
 limits:
 - Covers declared EKS audit groups. Admission and configuration counts use successful completed API responses.
 - Pod host access and external Service checks use the logged response fields. Binding reviews retain the audit ID, authenticated actor, target, resulting role and subjects and compare them with scoped approvals.
-- Evaluating rules inside the referenced Role or ClusterRole requires separate evidence.
+- Temporary ZOA bindings require the matching execution and reviewed release's role rules, plus evidence that the role was created before the binding and deleted afterward.
+- HyperShift router reviews match the admitted exposure, HTTPS port, authenticated controller and owning control plane against the scoped publishing configuration.
 - The namespace controller's NetworkPolicy cleanup is verified against the deletion and completed finalization of the same namespace UID. Other policy deletions require review.
 - Conventional livez, readyz and healthz paths are excluded from the anonymous request review. Applying route, actor and exception decisions requires reviewed records.
-- The collector retains selected binding fields in private run evidence. It aggregates all other signals.
+- The collector retains selected binding, Service and namespace lifecycle fields in private run evidence. It aggregates the other signals.
 rules:
   cluster-audit.evidence-incomplete:
     kind: incomplete
