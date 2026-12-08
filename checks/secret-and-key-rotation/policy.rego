@@ -39,9 +39,39 @@ deny contains msg if {
 deny contains msg if {
 	applies
 	some region in input.regions
-	unscheduled := [secret | some secret in region.secrets; secret.enabled != true]
+	unscheduled := [secret |
+		some secret in region.secrets
+		secret.enabled != true
+		object.get(secret, "expectation", null) == null
+	]
 	count(unscheduled) > 0
 	msg := with_rule("rotation.evidence-unverified", sprintf("%s: the rotation expectation is unverified for %d secret(s) without an active Secrets Manager schedule", [region.region, count(unscheduled)]))
+}
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	some secret in region.secrets
+	secret.enabled != true
+	secret.expectation.method == "aws-schedule"
+	msg := with_rule("rotation.secret-schedule-disabled", sprintf("%s: the required AWS rotation schedule is disabled for %s", [region.region, secret.name]))
+}
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	some secret in region.secrets
+	secret.expectation.method == "retired-fixture"
+	msg := with_rule("rotation.fixture-still-present", sprintf("%s: the test signing secret %s is still present after the fixture's lifecycle", [region.region, secret.name]))
+}
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	some secret in region.secrets
+	secret.enabled != true
+	secret.expectation.method == "external"
+	msg := with_rule("rotation.evidence-unverified", sprintf("%s: external rotation evidence was not collected for %s", [region.region, secret.name]))
 }
 
 deny contains msg if {

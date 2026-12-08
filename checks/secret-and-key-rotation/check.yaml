@@ -10,7 +10,7 @@ description: Reads KMS and Secrets Manager rotation metadata without retrieving 
   Requires automatic rotation for eligible customer-managed KMS keys and checks for overdue AWS rotation schedules.
 limits:
 - Targets enabled customer-managed symmetric KMS keys with AWS-generated key material. Multi-Region KMS replicas and Secrets Manager replicas are evaluated through their primaries when the primary is within scope.
-- Secrets with no active Secrets Manager schedule need an approved rotation expectation to distinguish externally rotated credentials from missing rotation.
+- The private rotation register identifies required AWS schedules, externally issued credentials, configuration-only entries, and known test fixtures expected to be gone. External rotation still requires evidence from its producer.
 - Non-AWS credentials, rotation of unsupported key types, workload configuration and successful rotation events require separate evidence.
 rules:
   rotation.kms-disabled:
@@ -21,6 +21,14 @@ rules:
     kind: violation
     title: An AWS rotation schedule is overdue
     fix: Investigate the AWS rotation status and verify the next successful rotation.
+  rotation.secret-schedule-disabled:
+    kind: violation
+    title: A credential lacks its required AWS rotation schedule
+    fix: Enable managed rotation for the credential and verify that consumers use the rotated credential.
+  rotation.fixture-still-present:
+    kind: violation
+    title: A test signing credential still exists past fixture cleanup
+    fix: Verify that the test is finished and remove its leftover signing credential through the fixture cleanup process.
   rotation.evidence-unverified:
     kind: incomplete
     title: AWS rotation evidence could not be verified

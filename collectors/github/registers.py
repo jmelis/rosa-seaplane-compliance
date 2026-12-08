@@ -13,7 +13,7 @@ from collectors.github.commits import GhError, SHA_RE, branch_sha
 from collectors.runtime import CollectionError
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "registers/schema"
-REGISTERS = ("entry-points", "network-paths", "cluster-activity")
+REGISTERS = ("entry-points", "network-paths", "cluster-activity", "secret-rotation")
 
 
 class RegisterError(CollectionError):
@@ -82,7 +82,7 @@ def validate(name, text):
                 if resource["type"] not in row["resource-types"]:
                     raise RegisterError(f"{name} entry has a resource type outside the declared scope")
                 selector = (resource["type"], resource["name"])
-            else:
+            elif name == "network-paths":
                 source = _endpoint(entry["source"], row["account"])
                 destination = _endpoint(entry["destination"], row["account"])
                 ports = entry.get("ports")
@@ -90,8 +90,11 @@ def validate(name, text):
                     raise RegisterError(f"{name} entry has a reversed port range")
                 selector = (tuple(sorted(source.items())), tuple(sorted(destination.items())),
                             entry["protocol"], tuple(sorted((ports or {}).items())))
+            else:
+                selector = entry["name"]
             if selector in selectors:
-                raise RegisterError(f"{name} has duplicate resource or path selectors")
+                raise RegisterError(f"{name} has duplicate resource or path selectors" if name != "secret-rotation"
+                                    else f"{name} has duplicate secret names within a scope")
             selectors.add(selector)
     return record
 
@@ -157,9 +160,11 @@ class RegisterReader:
                 scoped = {**entry, "environment": environment}
                 if name == "entry-points":
                     scoped["resource"] = {**entry["resource"], "account": account, "region": region}
-                else:
+                elif name == "network-paths":
                     scoped.update(account=account, region=region, source=_endpoint(entry["source"], account),
                                   destination=_endpoint(entry["destination"], account))
+                else:
+                    scoped.update(account=account, region=region)
                 active.append(scoped)
         return {"entries": active, "expired_ids": expired, "scope": scope,
                 "provenance": {"repository": self.repository, "path": path, "branch": self.branch,

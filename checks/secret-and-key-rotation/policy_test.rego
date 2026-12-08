@@ -39,3 +39,29 @@ test_unset_secret_schedule_requires_approved_expectation if {
 	some msg in result
 	endswith(msg, "[rule: rotation.evidence-unverified]")
 }
+
+test_configuration_only_secret_can_be_unscheduled if {
+	item := object.union(secret, {"enabled": null, "next_rotation": null, "expectation": {"method": "configuration"}})
+	result := deny with input as sample([key], [item], [])
+	count(result) == 0
+}
+
+test_missing_required_schedule_and_external_evidence_are_distinct if {
+	unscheduled := object.union(secret, {"enabled": false, "next_rotation": null})
+	master := object.union(unscheduled, {"expectation": {"method": "aws-schedule"}})
+	external := object.union(unscheduled, {"name": "external", "expectation": {"method": "external"}})
+	result := deny with input as sample([key], [master, external], [])
+	count(result) == 2
+	some failure in result
+	endswith(failure, "[rule: rotation.secret-schedule-disabled]")
+	some incomplete in result
+	endswith(incomplete, "[rule: rotation.evidence-unverified]")
+}
+
+test_retired_fixture_must_be_absent if {
+	item := object.union(secret, {"expectation": {"method": "retired-fixture"}})
+	result := deny with input as sample([key], [item], [])
+	count(result) == 1
+	some msg in result
+	endswith(msg, "[rule: rotation.fixture-still-present]")
+}
