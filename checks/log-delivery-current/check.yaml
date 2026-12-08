@@ -1,0 +1,27 @@
+id: log-delivery-current
+title: Delivery of regional API Gateway access logs
+kind: event
+targets: accounts
+account: regional
+frequency: daily
+requirements:
+- id: KSI-MLA-LET
+  why: Reconciles API Gateway access event delivery with observed gateway request activity.
+- id: KSI-MLA-OSM
+  why: Uses native AWS telemetry and a completed access-log query to review delivery.
+description: For each configured regional REST gateway, compares the full UTC day's AWS request count
+  with recorded access-log events and checks for CloudWatch Logs ingestion activity.
+limits:
+- Targets the Seaplane and RHOBS production stages in the regional account of the selected environment.
+- AWS request metrics supply positive traffic evidence. A day without positive traffic remains incomplete.
+- Request and event counts use the same event window. IncomingLogEvents measures ingestion time and is used only as corroboration.
+- This slice reviews daily delivery. Per-source silence thresholds, delivery canaries, and other source types require the reviewed log-source register and corresponding evidence.
+rules:
+  log-delivery.no-records:
+    kind: violation
+    title: A stage with recorded requests delivered no access logs
+    fix: Investigate the stage log destination, service role and log delivery for the affected day.
+  log-delivery.evidence-unverified:
+    kind: incomplete
+    title: Positive traffic, ingestion or reconciliation could not be verified
+    fix: Verify the stage metrics, log group scope and the corresponding completed UTC query. Investigate count differences and any ingestion delay.

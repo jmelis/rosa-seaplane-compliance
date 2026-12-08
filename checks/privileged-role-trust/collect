@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from collectors.aws.client import Aws
+from collectors.aws.iam_policy import READ_ERRORS, inventory, role_settings, wildcard_trust
+from collectors.runtime import run
+from lib.day_window import fmt
+
+
+def collect(target):
+    collected_at = fmt(datetime.now(timezone.utc))
+    aws = Aws(os.environ["AWS_PROFILE"])
+    evidence, role_ids = inventory(aws, roles_only=True)
+    roles = []
+    for principal in evidence["principals"]:
+        grants = principal["grants"]
+        problems = principal["problems"]
+        if not grants and not problems:
+            continue
+        name = principal["name"]
+        result = {"name": name, "max_session_duration": None, "wildcard_trust": None, "problems": problems.copy()}
+        roles.append(result)
+        if problems:
+            continue
+        if (principal["permissions_boundary"] or principal["explicit_deny"]
+                or not any(not grant["conditional"] for grant in grants)):
+            result["problems"].append("administrator-equivalent permissions could not be determined")
+            continue
+        try:
+            settings = role_settings(aws, name, role_ids[name])
+        except READ_ERRORS:
+            result["problems"].append("role settings could not be read completely")
+            continue
+        duration = settings.get("MaxSessionDuration")
+        if type(duration) is int and 3600 <= duration <= 43200:
+            result["max_session_duration"] = duration
+        else:
+            result["problems"].append("maximum session duration was unavailable")
+        try:
+            result["wildcard_trust"] = wildcard_trust(settings.get("AssumeRolePolicyDocument"))
+        except READ_ERRORS:
+            result["problems"].append("trust policy could not be assessed")
+    return {"check": os.environ["RSC_CHECK"], "target": target, "collected_at": collected_at,
+            "roles": roles, "problems": evidence["problems"]}
+
+
+if __name__ == "__main__":
+    run(collect)

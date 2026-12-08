@@ -9,12 +9,17 @@ The [event window](../lib/day_window.py) includes the start of the selected UTC 
 | Source | Code | Evidence returned |
 |---|---|---|
 | AWS IAM | [iam.py](../collectors/aws/iam.py) | Credential reports, users’ access keys, root key presence and last-use records |
+| AWS IAM policy metadata | [iam_policy.py](../collectors/aws/iam_policy.py) | Direct administrator grants, constraints, trust policies and configured session duration |
 | AWS CloudTrail | [cloudtrail.py](../collectors/aws/cloudtrail.py) | Regional event samples for a key or the root user, with counts and search coverage |
 | AWS CodePipeline | [codepipeline.py](../collectors/aws/codepipeline.py) | Pipeline executions and applied revisions |
 | AWS CloudWatch Logs Insights | [logs_insights.py](../collectors/aws/logs_insights.py) | Completed query rows and scan statistics for one approved log group and time window |
+| AWS CloudWatch metrics | [metric_counts.py](../collectors/aws/metric_counts.py) | Daily request and ingestion counts for a complete UTC window |
 | GitHub and Prow | [commits.py](../collectors/github/commits.py), [repository.sh](../collectors/github/repository.sh), [prow_tide_gate.py](../collectors/github/prow_tide_gate.py) | Merged commits, ancestry comparisons, PR reviews, required statuses, branch protection and Tide configuration |
 | Baseline registers | [registers.py](../collectors/github/registers.py) | Active entries, expiry status, declared scope and file provenance at a pinned private GitHub revision |
 | AWS network configuration | [network.py](../collectors/aws/network.py) | Public REST API stages and domain mappings, security-group rules, and VPC gateway endpoint routes and policies |
+| AWS Certificate Manager | [acm.py](../collectors/aws/acm.py) | Attached certificate inventory, expiration, and managed renewal status |
+| AWS storage encryption | [storage_encryption.py](../collectors/aws/storage_encryption.py) | EBS encryption defaults and volume settings, and the KMS key class for DynamoDB tables |
+| AWS EKS | [eks.py](../collectors/aws/eks.py) | Cluster discovery and description, with expected cluster names derived from configured log groups |
 | Prometheus through AWS API Gateway | [prometheus.py](../collectors/prometheus.py), [gateway.py](../collectors/aws/gateway.py), [sigv4.py](../collectors/aws/sigv4.py) | Instant and range query results from the regional metrics gateway |
 | Prowler | [prowler.py](../collectors/prowler.py) | Findings from the pinned scanner and selected checks in [prowler.yaml](../checks/change-logging/prowler.yaml) |
 
