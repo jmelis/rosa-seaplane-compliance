@@ -10,7 +10,8 @@ description: Reads KMS and Secrets Manager rotation metadata without retrieving 
   Requires automatic rotation for eligible customer-managed KMS keys and checks for overdue AWS rotation schedules.
 limits:
 - Targets enabled customer-managed symmetric KMS keys with AWS-generated key material. Multi-Region KMS replicas and Secrets Manager replicas are evaluated through their primaries when the primary is within scope.
-- The private rotation register identifies required AWS schedules, externally issued credentials, configuration-only entries, and known test fixtures expected to be gone. External rotation still requires evidence from its producer.
+- The private rotation register identifies required AWS schedules, secrets derived from scheduled credentials, externally issued credentials, configuration-only entries, and test fixtures expected to be gone.
+- A disabled source schedule is reported on the source credential. Once enabled, the check needs evidence that the derived secret is refreshed. External rotation requires evidence from its issuer or rotation workflow.
 - Non-AWS credentials, rotation of unsupported key types, workload configuration and successful rotation events require separate evidence.
 rules:
   rotation.kms-disabled:

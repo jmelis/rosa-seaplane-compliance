@@ -21,6 +21,25 @@ fail_open(region) if {
 	region.fail_open_seconds >= 300
 }
 
+disabled(region) if region.middleware.disabled_pods > 0
+
+disabled(region) if region.middleware.bypasses.disabled > 0
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	disabled(region)
+	msg := with_rule("rate-limit.disabled", sprintf("%s: a platform API pod reported a disabled limiter", [region.region]))
+}
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	some reason in {"missing_identity", "exempt"}
+	region.middleware.bypasses[reason] > 0
+	msg := with_rule("rate-limit.evidence-unverified", sprintf("%s: limiter bypass outcome %s requires authorization review", [region.region, reason]))
+}
+
 deny contains msg if {
 	applies
 	some region in input.regions
@@ -35,6 +54,14 @@ deny contains msg if {
 	msg := with_rule("rate-limit.evidence-unverified", sprintf("%s: %s", [region.region, problem]))
 }
 
+observed_traffic(region) if region.requests >= 1
+
+observed_traffic(region) if {
+	is_object(region.middleware)
+	region.requests == 0
+	region.gateway_requests == 0
+}
+
 sufficient_window(region) if {
 	count(region.rules) == 3
 	every rule in region.rules {
@@ -44,7 +71,7 @@ sufficient_window(region) if {
 	region.expected_pods > 0
 	region.missing_pods == 0
 	is_number(region.requests)
-	region.requests >= 1
+	observed_traffic(region)
 	region.coverage_minutes == 1440
 	is_boolean(region.observed_firing)
 }

@@ -12,6 +12,7 @@ description: Counts successful Kubernetes API writes, interactive operations and
   from EKS audit streams over the selected UTC day. Evaluates anonymous activity and evidence coverage.
 limits:
 - Covers declared EKS audit groups and completed API responses. Interactive connections count when the audit stream records their completion.
+- TokenReview and SubjectAccessReview requests remain part of the audit stream totals. Kubernetes answers these requests without persisting an object, so they are excluded from write counts.
 - CloudWatch classifies writes by the authenticated IAM principal or Kubernetes username and matches reviewed controller scopes by resource, namespace, subresource and verb.
 - Private evidence stores aggregate traffic counts and links writes under ZOA execution identities to the matching Trusted Action record by execution ID, cluster, mode and request time.
 - Operator approvals require a reviewed record tied to the exact Kubernetes audit ID, actor and target. Impersonated operations must also match the recorded effective identity.

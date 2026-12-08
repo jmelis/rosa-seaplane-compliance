@@ -26,26 +26,37 @@ _QL_TARGET = {"api-group": "api_group", "resource": "resource", "subresource": "
               "namespace": "object_namespace", "name": "object_name"}
 
 
+def _any_scope(scopes):
+    """Share identical conditions without changing which sets of conditions can match."""
+    common = [term for term in scopes[0] if all(term in scope for scope in scopes[1:])]
+    branches = [" and ".join(term for term in scope if term not in common) for scope in scopes]
+    if all(branches):
+        common.append("(" + " or ".join(f"({branch})" for branch in branches) + ")")
+    return "(" + " and ".join(common) + ")"
+
+
 def write_approval(entries):
-    terms = []
+    scopes_by_identity = {}
     for entry in entries:
         if entry["kind"] not in {"controller-write", "operator-write"}:
             continue
         start, end = (int(parse_time(entry[key]).timestamp()) * 1000 for key in ("starts", "expires"))
-        verbs = " or ".join(f"verb = {json.dumps(verb)}" for verb in entry["verbs"])
-        match = [f"actor_id = {json.dumps(entry['actor'])}",
-                 f"({verbs})",
-                 f"toMillis(@timestamp) >= {start}", f"toMillis(@timestamp) < {end}",
-                 f"impersonated_user = {json.dumps(entry.get('impersonated-user', ''))}",
-                 *(f"{_QL_TARGET[key]} = {json.dumps(value)}" for key, value in entry["target"].items())]
+        identity = [f"actor_id = {json.dumps(entry['actor'])}",
+                    f"toMillis(@timestamp) >= {start}", f"toMillis(@timestamp) < {end}",
+                    f"impersonated_user = {json.dumps(entry.get('impersonated-user', ''))}"]
         if entry["kind"] == "controller-write":
-            match.append("interactive = 0")
+            identity.append("interactive = 0")
             if entry.get("node-authenticated"):
-                match.append("node_authenticated = 1")
+                identity.append("node_authenticated = 1")
         else:
-            match.append(f"e.auditID = {json.dumps(entry['audit-id'])}")
-        terms.append("(" + " and ".join(match) + ")")
-    return "(" + " or ".join(terms) + ")" if terms else "0 = 1"
+            identity.append(f"e.auditID = {json.dumps(entry['audit-id'])}")
+        verbs = " or ".join(f"verb = {json.dumps(verb)}" for verb in entry["verbs"])
+        target = [f"({verbs})", *(f"{_QL_TARGET[key]} = {json.dumps(value)}"
+                                for key, value in entry["target"].items())]
+        scopes_by_identity.setdefault(tuple(identity), []).append(target)
+    # Keep each verb paired with its exact target when sharing a principal and validity interval.
+    scopes = [[*identity, _any_scope(targets)] for identity, targets in scopes_by_identity.items()]
+    return _any_scope(scopes) if scopes else "0 = 1"
 
 
 def binding_changes(aws, region, group, window, events, count, entries):

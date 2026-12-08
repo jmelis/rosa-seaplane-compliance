@@ -74,6 +74,22 @@ deny contains msg if {
 	msg := with_rule("rotation.evidence-unverified", sprintf("%s: external rotation evidence was not collected for %s", [region.region, secret.name]))
 }
 
+source_schedule_disabled(region, name) if {
+	some source in region.secrets
+	source.name == name
+	source.expectation.method == "aws-schedule"
+	source.enabled != true
+}
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	some secret in region.secrets
+	secret.expectation.method == "derived"
+	not source_schedule_disabled(region, secret.expectation.source_name)
+	msg := with_rule("rotation.evidence-unverified", sprintf("%s: refresh of %s from its source credential was not verified", [region.region, secret.name]))
+}
+
 deny contains msg if {
 	applies
 	some region in input.regions

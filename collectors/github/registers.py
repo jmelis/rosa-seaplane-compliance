@@ -68,6 +68,10 @@ def validate(name, text):
             fields = "environment, account, region and cluster" if name == "cluster-activity" else "environment, account and region"
             raise RegisterError(f"{name} has a duplicate {fields} scope")
         scopes.add(scope_key)
+        if name == "secret-rotation":
+            scheduled = {entry["id"] for entry in row["entries"] if entry["method"] == "aws-schedule"}
+            if any(entry["source-id"] not in scheduled for entry in row["entries"] if entry["method"] == "derived"):
+                raise RegisterError("a derived secret must reference an AWS rotation schedule in the same scope")
         selectors = set()
         for entry in row["entries"]:
             if entry["id"] in ids:

@@ -2,6 +2,7 @@ import sys
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from unittest.mock import Mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
@@ -34,3 +35,17 @@ class RateLimitEvidence(unittest.TestCase):
             {"name": "ratelimit", "rules": [{"name": collector.RULES[0], "health": "ok", "state": "inactive"}]},
         ]})
         self.assertEqual([rule["health"] for rule in result], ["ok", "missing", "missing"])
+
+    def test_idle_middleware_retains_zero_for_each_reported_bypass(self):
+        metrics = Mock()
+        bypasses = [{"metric": {"outcome": outcome}, "value": [END, "0"]}
+                    for outcome in ("disabled", "missing_identity", "exempt")]
+        metrics.instant.side_effect = [[{"value": [END, "2"]}], bypasses, [{"value": [END, "0"]}]]
+        evidence = collector.observe_middleware(metrics, END)
+        self.assertEqual(evidence, {"disabled_pods": 0, "bypasses": {"disabled": 0, "missing_identity": 0, "exempt": 0}})
+
+    def test_missing_bypass_series_leaves_a_gap(self):
+        metrics = Mock()
+        metrics.instant.side_effect = [[{"value": [END, "2"]}], []]
+        with self.assertRaisesRegex(CollectionError, "bypass outcomes are incomplete"):
+            collector.observe_middleware(metrics, END)

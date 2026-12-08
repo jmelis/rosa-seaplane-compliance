@@ -44,3 +44,25 @@ test_unhealthy_rule_violation if {
 	some finding in result
 	endswith(finding, "[rule: rate-limit.rule-unhealthy]")
 }
+
+middleware := {"disabled_pods": 0, "bypasses": {"disabled": 0, "exempt": 0, "missing_identity": 0}}
+
+test_idle_day_with_scraped_middleware_and_empty_gateway_passes if {
+	result := deny with input as doc(object.union(reference, {"requests": 0, "gateway_requests": 0, "middleware": middleware}))
+	count(result) == 0
+}
+
+test_traffic_with_no_limiter_requests_requires_review if {
+	result := deny with input as doc(object.union(reference, {"requests": 0, "gateway_requests": 1, "middleware": middleware}))
+	count(result) == 1
+	some finding in result
+	endswith(finding, "[rule: rate-limit.evidence-unverified]")
+}
+
+test_disabled_middleware_is_a_violation if {
+	status := object.union(middleware, {"disabled_pods": 1})
+	result := deny with input as doc(object.union(reference, {"middleware": status}))
+	count(result) == 1
+	some finding in result
+	endswith(finding, "[rule: rate-limit.disabled]")
+}

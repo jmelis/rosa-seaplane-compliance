@@ -14,6 +14,7 @@ limits:
 - Covers declared EKS audit groups. Admission and configuration counts use successful completed API responses.
 - Pod host access and external Service checks use the logged response fields. Binding reviews retain the audit ID, authenticated actor, target, resulting role and subjects and compare them with scoped approvals.
 - Evaluating rules inside the referenced Role or ClusterRole requires separate evidence.
+- The namespace controller's NetworkPolicy cleanup is verified against the deletion and completed finalization of the same namespace UID. Other policy deletions require review.
 - Conventional livez, readyz and healthz paths are excluded from the anonymous request review. Applying route, actor and exception decisions requires reviewed records.
 - The collector retains selected binding fields in private run evidence. It aggregates all other signals.
 rules:

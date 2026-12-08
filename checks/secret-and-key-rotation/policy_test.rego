@@ -65,3 +65,24 @@ test_retired_fixture_must_be_absent if {
 	some msg in result
 	endswith(msg, "[rule: rotation.fixture-still-present]")
 }
+
+derived := {"name": "derived-secret", "enabled": null, "next_rotation": null, "expectation": {
+	"method": "derived", "source_name": secret.name,
+}}
+
+test_disabled_source_schedule_is_reported_once if {
+	source := object.union(secret, {"enabled": false, "next_rotation": null, "expectation": {"method": "aws-schedule"}})
+	result := deny with input as sample([key], [source, derived], [])
+	count(result) == 1
+	some finding in result
+	endswith(finding, "[rule: rotation.secret-schedule-disabled]")
+}
+
+test_enabled_or_missing_schedule_requires_derived_refresh_evidence if {
+	source := object.union(secret, {"expectation": {"method": "aws-schedule"}})
+	some secrets in [[derived], [source, derived]]
+	result := deny with input as sample([key], secrets, [])
+	count(result) == 1
+	some finding in result
+	endswith(finding, "[rule: rotation.evidence-unverified]")
+}

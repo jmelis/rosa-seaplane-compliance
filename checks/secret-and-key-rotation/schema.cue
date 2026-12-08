@@ -23,7 +23,10 @@ regions: [...{
 		next_rotation: null | string
 		expectation?: {
 			id:     string
-			method: "aws-schedule" | "external" | "configuration" | "retired-fixture"
+			method: "aws-schedule" | "derived" | "external" | "configuration" | "retired-fixture"
+			if method == "derived" {
+				source_name: null | string
+			}
 		}
 	}]
 	problems: [...string]

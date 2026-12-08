@@ -12,9 +12,14 @@ description: Reads regional Thanos alerting rules and checks the completed UTC d
 limits:
 - Targets the platform API in the regional cluster and records its REST gateway request and 4xx counts as context.
 - Pod and request metrics are corroborating evidence from the monitoring system. The check cannot independently attribute telemetry to its writers.
-- A day needs at least one request observed by the rate limiter. An absent alert series alone cannot establish that enforcement was healthy.
+- A day needs at least one request observed by the rate limiter, or full per-pod decision coverage with zero requests at both the gateway and the limiter.
 - Checks current rule health and samples the deployed five-minute fail-open threshold at one-minute intervals over the day. Missing ratio samples leave the daily evaluation incomplete. Shorter episodes and active request probes require separate evidence.
+- The fixed per-pod decision series verify idle minutes when every running API pod reports limiter configuration and all six outcomes. Identity and exemption bypasses require authorization evidence.
 rules:
+  rate-limit.disabled:
+    kind: violation
+    title: A platform API pod reported a disabled limiter
+    fix: Enable rate limiting for the affected deployment and verify the applied pod configuration.
   rate-limit.rule-unhealthy:
     kind: violation
     title: A required rate-limit alert rule is missing or unhealthy
@@ -26,4 +31,4 @@ rules:
   rate-limit.evidence-unverified:
     kind: incomplete
     title: Rate-limit activity or coverage could not be verified
-    fix: Verify Thanos rule and query access, API pod telemetry, and positive traffic in the UTC window.
+    fix: Verify Thanos rule and query access, API pod telemetry, and gateway traffic in the UTC window.

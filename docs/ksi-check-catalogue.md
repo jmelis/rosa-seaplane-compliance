@@ -112,10 +112,11 @@ used to attribute Kubernetes audit events.
 **Evidence** Query each cluster's EKS audit stream in CloudWatch Logs Insights for the UTC day. Keep
 each successful binding change's audit ID, actor, verb, binding, namespace, resulting role reference
 and subjects in private evidence. Compare those fields with the approved binding scopes and
-time-bounded exceptions.
+time-bounded exceptions. For NetworkPolicy deletions, retain audit IDs that link the namespace
+controller's cleanup to the original namespace deletion and completed finalization of the same namespace UID.
 
 **Test** Flag recorded admission-policy violations, admitted pods using host namespaces, binding changes
-outside approved scopes, NetworkPolicy deletions, and changes exposing Services. Flag legacy
+outside approved scopes, NetworkPolicy deletions outside verified namespace teardown, and changes exposing Services. Flag legacy
 Secret-based service account tokens and anonymous requests outside conventional health endpoints.
 An hour without audit evidence is incomplete.
 
@@ -128,7 +129,8 @@ and ephemeral containers. Identify writers by authenticated IAM principal or Kub
 Match controller activity by actor, resource, namespace, subresource and verb in CloudWatch. Match
 reviewed operator records by audit ID, actor, target and approval window. For ZOA writes, look up
 the execution ID from the authenticated or impersonated service account and record the matching
-Trusted Action, cluster and execution time in private evidence.
+Trusted Action, cluster and execution time in private evidence. TokenReview and SubjectAccessReview
+are audit events whose responses leave no stored object.
 
 **Test** Flag unexplained human or undeclared writes, including RBAC, service account and Secret changes.
 Scope controller exceptions by the actor, resource and namespace, including the kube-applier's declared
@@ -534,10 +536,13 @@ organization coverage cannot be established.
 **KSIs** `CNA-RVP`
 
 **Evidence** Read the regional Thanos rules API, the RateLimitFailOpenActive alert, and per-pod
-rate-limit metrics over the UTC day. Record API Gateway request and 4xx counts for the review.
+limiter configuration and decision counts over the UTC day. Record API Gateway request and 4xx
+counts for the review.
 
-**Test** Flag an active fail-open alert, unhealthy rules, missing pod coverage or traffic below the
-evidence floor. Use the result as corroboration.
+**Test** Flag a disabled limiter, an active fail-open alert or a sustained fail-open ratio, and
+unhealthy rules. Missing minute samples or bypasses that still need authorization review leave
+the result incomplete. A quiet period has coverage when all running pods report their limiter
+configuration and decision counters.
 
 ### `recovery-time-observed`
 
@@ -642,6 +647,7 @@ values.
 
 **Test** Reconcile credentials with the private register. Flag unregistered credentials, disabled or
 overdue rotation, certificate expiry, and secret material placed directly in workload configuration.
+Link a derived secret to the source credential's schedule and verify that rotation refreshes it.
 Require a reviewed exception for credentials that cannot rotate.
 
 ### `security-services-enabled`

@@ -26,6 +26,12 @@ regions: [...{
 			}]
 			missing_hours: [...string]
 			invalid_records: int & >=0
+			namespace_cleanup?: [...{
+				namespace:             string
+				audit_id:              string
+				namespace_delete_id:   string
+				namespace_finalize_id: string
+			}]
 			binding_changes?: [...{
 				audit_id:          string
 				time:              string

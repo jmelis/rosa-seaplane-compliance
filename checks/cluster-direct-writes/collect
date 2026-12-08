@@ -14,7 +14,9 @@ COUNTERS = ("writes", "sensitive_writes", "interactive_writes", "iam_writes", "s
             "unresolved_writes", "approved_writes", "zoa_identity_writes")
 WRITE_FIELDS = cluster_activity.IDENTITY + r'''
 | fields if(api_group = "" and resource = "pods" and subresource like /^(exec|attach|portforward)$/, 1, 0) as connected,
-         if(verb like /^(create|update|patch|delete|deletecollection)$/, 1, 0) as mutating
+         if(verb = "create" and subresource = "" and ((api_group = "authentication.k8s.io" and resource = "tokenreviews")
+              or (api_group = "authorization.k8s.io" and resource = "subjectaccessreviews")), 1, 0) as access_review
+| fields if(access_review = 0 and verb like /^(create|update|patch|delete|deletecollection)$/, 1, 0) as mutating
 | fields if(completed = 1 and dry_run = 0 and uri != "" and (mutating = 1 or connected = 1)
              and (successful = 1 or (connected = 1 and code = 101)), 1, 0) as write
 | fields if(username = "system:anonymous", "anonymous",
@@ -42,7 +44,7 @@ QUERY = WRITE_FIELDS + r'''
 
 
 def query(entries):
-    return QUERY.replace("APPROVAL", cluster_activity.write_approval(entries)).replace("ZOA_IDENTITY", zoa.WRITE_IDENTITY)
+    return QUERY.replace("ZOA_IDENTITY", zoa.WRITE_IDENTITY).replace("APPROVAL", cluster_activity.write_approval(entries))
 
 
 def collect_zoa(aws, config, target, region, window, cluster):

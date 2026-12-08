@@ -41,12 +41,31 @@ elif operation == ("logs", "start-query"):
     assert "display @message" not in ql and "requestObject" not in ql
     if mode == "access-denied":
         sys.exit("AccessDeniedException")
-    if "display audit_id" in ql:
+    if "as has_finalizers" in ql:
+        result = {"queryId": "cleanup-query"}
+    elif "display audit_id" in ql:
         assert mode == "binding-detail" and "e.responseObject.roleRef" in ql
         result = {"queryId": "binding-query"}
     else:
         assert "stats " in ql and "bin(1h)" in ql
         result = {"queryId": "test-query"}
+elif operation == ("logs", "get-query-results") and "cleanup-query" in args:
+    day = os.environ["RSC_DATE"]
+    controller = "kubernetes:system:serviceaccount:kube-system:namespace-controller"
+    namespace = {"resource": "namespaces", "object_name": "example", "uid": "namespace-uid",
+                 "phase": "Terminating", "deletion_at": f"{day}T01:00:00Z"}
+    rows = [
+        dict(namespace, audit_id="delete-namespace", verb="delete", received_at=f"{day}T01:00:00Z",
+             completed_at=f"{day}T01:00:01Z"),
+        dict(audit_id="delete-policies", resource="networkpolicies", object_namespace="example",
+             verb="deletecollection", actor_id=controller, received_at=f"{day}T01:00:02Z",
+             completed_at=f"{day}T01:00:03Z"),
+        dict(namespace, audit_id="finalize-namespace", verb="update", subresource="finalize",
+             actor_id=controller, has_finalizers="1" if mode == "still-terminating" else "0",
+             received_at=f"{day}T01:00:04Z", completed_at=f"{day}T01:00:05Z"),
+    ]
+    result = {"status": "Complete", "statistics": {"recordsMatched": len(rows)},
+              "results": [[{"field": key, "value": value} for key, value in row.items()] for row in rows]}
 elif operation == ("logs", "get-query-results") and "binding-query" in args:
     timestamp = datetime.fromisoformat(os.environ["RSC_DATE"]).replace(tzinfo=timezone.utc)
     row = {"audit_id": "sample-audit-id", "timestamp_ms": str(int(timestamp.timestamp()) * 1000),
@@ -109,6 +128,13 @@ class AuditCollector(unittest.TestCase):
         self.assertEqual(len(audit["positive_hours"]), 24)
         self.assertEqual(audit["missing_hours"], [])
         self.assertEqual(audit["totals"], {**TOTALS, **ACTIVITY})
+        self.assertEqual(audit["namespace_cleanup"], [{"namespace": "example", "audit_id": "delete-policies",
+                                                       "namespace_delete_id": "delete-namespace",
+                                                       "namespace_finalize_id": "finalize-namespace"}])
+
+    def test_namespace_with_remaining_finalizers_does_not_close_review(self):
+        audit = self.collect("still-terminating")["audit"]
+        self.assertEqual(audit["namespace_cleanup"], [])
 
     def test_missing_hour_is_recorded_separately_from_observed_activity(self):
         audit = self.collect("missing-hour")["audit"]
