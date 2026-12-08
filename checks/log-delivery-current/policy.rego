@@ -12,10 +12,14 @@ stopped(source) if {
 	source.events == 0
 }
 
-reconciled(source) if {
+delivery_verified(source) if {
 	is_number(source.requests)
 	source.requests > 0
-	source.events == source.requests
+	is_number(source.events)
+	source.events >= source.requests
+	is_number(source.traffic_intervals)
+	source.traffic_intervals > 0
+	source.traffic_intervals_without_logs == 0
 	is_number(source.ingested)
 	source.ingested > 0
 }
@@ -41,8 +45,11 @@ deny contains msg if {
 	some region in input.regions
 	some source in region.sources
 	not stopped(source)
-	not reconciled(source)
-	msg := with_rule("log-delivery.evidence-unverified", sprintf("%s %s: requests %v, logged events %v, and ingested events %v", [region.region, source.api, source.requests, source.events, source.ingested]))
+	not delivery_verified(source)
+	msg := with_rule("log-delivery.evidence-unverified", sprintf("%s %s: requests %v, logged events %v, ingested events %v, and five-minute traffic intervals without logs %v of %v", [
+		region.region, source.api, source.requests, source.events, source.ingested,
+		object.get(source, "traffic_intervals_without_logs", null), object.get(source, "traffic_intervals", null),
+	]))
 }
 
 deny contains msg if {

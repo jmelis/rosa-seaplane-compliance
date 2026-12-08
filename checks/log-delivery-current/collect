@@ -9,38 +9,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from collectors.aws import logs_insights
 from collectors.aws.client import Aws, AwsError
-from collectors.aws.metric_counts import read_daily_count, read_gateway_count
+from collectors.aws.metric_counts import read_daily_count, read_gateway_counts
 from collectors.runtime import CollectionError, run
-from lib.day_window import configured_window, fmt
+from lib.day_window import configured_window, fmt, parse_time
 from tool import environment
 
 SOURCES = {
     "regional-api": "/aws/api-gateway/regional/prod/access",
     "regional-rhobs": "/aws/api-gateway/regional-rhobs/prod/access",
 }
+PERIOD = 300
 
 
-def count_log_events(aws, region, window, group):
+def count_log_intervals(aws, region, window, group):
     result = logs_insights.query(aws, region=region, log_group=group, start=window["start"],
-                                end=window["end"], expression="stats count(*) as events", aggregate=True)
-    records, rows = result["statistics"]["recordsMatched"], result["rows"]
-    if not rows and records == 0:
-        return 0
+                                end=window["end"], expression=f"stats count(*) as events by bin({PERIOD // 60}m) as interval",
+                                aggregate=True)
+    start, end = (parse_time(window[key]) for key in ("start", "end"))
+    counts = {}
     try:
-        if len(rows) == 1:
-            count = int(rows[0]["events"])
-            if count >= 0 and count == records:
-                return count
+        for row in result["rows"]:
+            time = parse_time(row["interval"])
+            count = int(row["events"])
+            if not start <= time < end or (time - start).total_seconds() % PERIOD or time in counts or count <= 0:
+                raise ValueError
+            counts[time] = count
+        if sum(counts.values()) == result["statistics"]["recordsMatched"]:
+            return counts
     except (ValueError, KeyError, TypeError):
         pass
-    raise CollectionError("access-log counts could not be reconciled")
+    raise CollectionError("access-log counts could not be verified by interval")
 
 
 def inspect_source(aws, region, window, api, group, scoped_groups):
     source = {"api": api, "log_group": group, "requests": None, "events": None,
-              "ingested": None, "problems": []}
+              "ingested": None, "traffic_intervals": None, "traffic_intervals_without_logs": None, "problems": []}
+    activity = set()
     try:
-        source["requests"] = read_gateway_count(aws, region, window, api)
+        requests = read_gateway_counts(aws, region, window, api, PERIOD)
+        if requests:
+            source["requests"] = sum(requests.values())
+            activity = {time for time, count in requests.items() if count > 0}
+            source["traffic_intervals"] = len(activity)
     except (AwsError, CollectionError, ValueError):
         source["problems"].append("API Gateway Count was unavailable")
     try:
@@ -52,7 +62,10 @@ def inspect_source(aws, region, window, api, group, scoped_groups):
         source["problems"].append("stage access-log group is outside the configured query scope")
         return source
     try:
-        source["events"] = count_log_events(aws, region, window, group)
+        logged = count_log_intervals(aws, region, window, group)
+        source["events"] = sum(logged.values())
+        if source["traffic_intervals"] is not None:
+            source["traffic_intervals_without_logs"] = len(activity - logged.keys())
     except (AwsError, CollectionError, KeyError, TypeError, ValueError):
         source["problems"].append("the access-log query did not yield a verified event count")
     return source

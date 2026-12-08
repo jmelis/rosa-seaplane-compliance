@@ -13,6 +13,8 @@
           "requests": 245,
           "events": 245,
           "ingested": 247,
+          "traffic_intervals": 100,
+          "traffic_intervals_without_logs": 0,
           "problems": []
         },
         {
@@ -21,6 +23,8 @@
           "requests": 180,
           "events": 180,
           "ingested": 178,
+          "traffic_intervals": 95,
+          "traffic_intervals_without_logs": 0,
           "problems": []
         }
       ]
