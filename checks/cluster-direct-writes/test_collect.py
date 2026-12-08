@@ -6,12 +6,16 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 
 FOLDER = Path(__file__).resolve().parent
 ROOT = FOLDER.parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from cluster_activity_fakes import install_register
+
+sys.path.insert(0, str(ROOT))
+from collectors.aws import cluster_activity
 
 TOTALS = {"approved_writes": 0, "kubernetes_writes": 0, "zoa_identity_writes": 0,
           **json.loads((FOLDER / "fixtures" / "pass.json").read_text())["regions"][0]["clusters"][0]["audit"]["totals"]}
@@ -60,6 +64,7 @@ elif operation == ("logs", "get-query-results") and "zoa-query" in args:
 elif operation == ("logs", "get-query-results"):
     assert args[args.index("--query-id") + 1] == "test-query"
     counters = json.loads(os.environ["FIXTURE_TOTALS"])
+    counters.pop("approved_writes")
     day = datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
     hours = range(1, 24) if mode == "missing-hour" else range(24)
     rows = []
@@ -78,10 +83,11 @@ elif operation == ("dynamodb", "get-item"):
     assert args[args.index("--table-name") + 1] == "regional-zoa-executions"
     assert json.loads(args[args.index("--key") + 1]) == {"executionId": {"S": execution}}
     aliases = json.loads(args[args.index("--expression-attribute-names") + 1])
-    assert "approvedBy" in aliases.values() and "params" not in aliases.values()
+    assert {"approvedBy", "revision"} <= set(aliases.values()) and "params" not in aliases.values()
     item = {"executionId": execution, "targetCluster": "regional", "executionMode": "sync",
             "scope": "kube", "action": "example-action", "operator": os.environ["FIXTURE_SENTINEL"],
-            "status": "succeeded", "dispatchedAt": f"{day}T01:10:00Z", "completedAt": f"{day}T01:10:10Z"}
+            "status": "succeeded", "dispatchedAt": f"{day}T01:10:00Z", "completedAt": f"{day}T01:10:10Z",
+            "revision": "a" * 40}
     result = {"Item": {field: {"S": value} for field, value in item.items()}}
 else:
     raise SystemExit(f"unexpected operation: {operation}")
@@ -134,6 +140,7 @@ class AuditCollector(unittest.TestCase):
         audit = cluster["audit"]
         first, late = audit["zoa"]["writes"]
         self.assertEqual(first["execution"]["action"], "example-action")
+        self.assertEqual(first["execution"]["revision"], "a" * 40)
         self.assertFalse(first["execution"]["approver_recorded"])
         self.assertIsNone(late["execution"])
         self.assertIn("time", late["problem"])
@@ -148,3 +155,42 @@ class AuditCollector(unittest.TestCase):
         cluster = self.collect("raw-field")
         self.assertIsNone(cluster["audit"])
         self.assertEqual(cluster["problems"], ["unexpected audit summary fields"])
+
+
+class ReviewedWrites(unittest.TestCase):
+    def test_counts_only_exact_targets_within_their_scope_and_deduplicates_an_operator_match(self):
+        start, cutoff, end = ("2026-12-07T00:00:00Z", "2026-12-07T12:00:00Z", "2026-12-08T00:00:00Z")
+        window = {"start": start, "end": end}
+        actor = "kubernetes:system:serviceaccount:test:example"
+        scope = {"kind": "controller-write", "actor": actor, "starts": start, "expires": cutoff,
+                 "verbs": ["update"], "target": {"api-group": "coordination.k8s.io", "resource": "leases",
+                                                "subresource": "", "namespace": "test", "name": "leader"}}
+        base = {"actor_id": actor, "impersonated_user": "", "verb": "update", "interactive": "0",
+                "node_authenticated": "0", "api_group": "coordination.k8s.io", "resource": "leases",
+                "subresource": "", "object_namespace": "test"}
+
+        def result(*rows):
+            return {"rows": [dict(row) for row in rows],
+                    "statistics": {"recordsMatched": sum(int(row.get("count", 1)) for row in rows)}}
+
+        present = dict(base, reviewed_name="leader", count="3")
+        different_target = dict(present, reviewed_name="unreviewed", count="1")
+        outside_window = dict(present, count="2")
+        early = datetime.fromisoformat(start).timestamp() * 1000
+        late = datetime.fromisoformat(cutoff).timestamp() * 1000
+        duplicates_controller = dict(base, object_name="leader", audit_id="10", timestamp_ms=str(int(early)))
+        reviewed_operator = dict(base, object_name="leader", audit_id="20", timestamp_ms=str(int(late)))
+        entries = [scope, dict(scope, kind="operator-write", expires=end, **{"audit-id": "10"}),
+                   dict(scope, kind="operator-write", expires=end, **{"audit-id": "20"})]
+
+        with patch.object(cluster_activity.logs_insights, "query") as query:
+            query.side_effect = [result(present, different_target), result(outside_window),
+                                 result(duplicates_controller, reviewed_operator)]
+            count = cluster_activity.approved_writes(object(), "us-east-1", "group", window, "fields @timestamp", 6, entries)
+
+        self.assertEqual(count, 4)
+        first, second, exact = [call.kwargs for call in query.call_args_list]
+        self.assertEqual((first["start"], first["end"], second["start"], second["end"]), (start, cutoff, cutoff, end))
+        self.assertIn("reviewed_name", first["expression"])
+        self.assertNotIn(actor, first["expression"])
+        self.assertIn('filter e.auditID in ["10", "20"]', exact["expression"])

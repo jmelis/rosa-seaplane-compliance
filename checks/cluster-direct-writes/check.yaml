@@ -13,8 +13,8 @@ description: Counts successful Kubernetes API writes, interactive operations and
 limits:
 - Covers declared EKS audit groups and completed API responses. Interactive connections count when the audit stream records their completion.
 - TokenReview and SubjectAccessReview requests remain part of the audit stream totals. Kubernetes answers these requests without persisting an object, so they are excluded from write counts.
-- CloudWatch classifies writes by the authenticated IAM principal or Kubernetes username and matches reviewed controller scopes by resource, namespace, subresource and verb.
-- Private evidence stores aggregate traffic counts and links writes under ZOA execution identities to the matching Trusted Action record by execution ID, cluster, mode and request time.
+- CloudWatch groups writes by the authenticated IAM principal or Kubernetes username, operation and target. The collector matches those groups to reviewed controller scopes within their validity windows.
+- Private evidence stores aggregate traffic counts and links writes under ZOA execution identities to the matching Trusted Action record by execution ID, cluster, mode and request time. The execution's application revision identifies the action definition in effect at dispatch.
 - Operator approvals require a reviewed record tied to the exact Kubernetes audit ID, actor and target. Impersonated operations must also match the recorded effective identity.
 rules:
   cluster-writes.evidence-incomplete:

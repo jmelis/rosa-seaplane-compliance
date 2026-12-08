@@ -53,6 +53,7 @@ regions: [...{
 						dispatched_at:     string
 						completed_at:      string
 						approver_recorded: bool
+						revision?:         null | string
 					}
 				}]
 			}

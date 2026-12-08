@@ -34,7 +34,7 @@ QUERY = r'''| fields if(successful = 1 and dry_run = 0 and verb like /^(create|u
         "POLICY_DELETE", namespace_cleanup.POLICY_DELETE)
 
 
-def collect_cleanup(aws, config, target, region, window, cluster):
+def collect_cleanup(aws, config, target, region, window, cluster, approvals):
     audit = cluster["audit"]
     count = audit["totals"]["network_policy_deletions"]
     if count:
@@ -48,4 +48,4 @@ def collect_cleanup(aws, config, target, region, window, cluster):
 
 
 if __name__ == "__main__":
-    run(lambda target: eks_audit.collect(target, lambda _: QUERY, COUNTERS, collect_details=collect_cleanup))
+    run(lambda target: eks_audit.collect(target, QUERY, COUNTERS, collect_details=collect_cleanup))

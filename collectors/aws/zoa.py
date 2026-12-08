@@ -9,7 +9,7 @@ from lib.day_window import parse_time
 
 EXECUTION_FIELDS = (
     "executionId", "targetCluster", "action", "scope", "executionMode", "operator", "approvedBy",
-    "status", "dispatchedAt", "completedAt",
+    "status", "dispatchedAt", "completedAt", "revision",
 )
 EXECUTION_USERNAME = r"^system:serviceaccount:zoa-jobs:zoa-exec-([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$"
 WRITE_IDENTITY = f"(username like /{EXECUTION_USERNAME}/ or impersonated_user like /{EXECUTION_USERNAME}/)"
@@ -90,6 +90,7 @@ def correlate_writes(aws, reader, region, cluster, table, window, expression, co
                 "action": record["action"], "mode": record["executionMode"], "status": record["status"],
                 "dispatched_at": record["dispatchedAt"], "completed_at": record["completedAt"],
                 "approver_recorded": bool(record.get("approvedBy")),
+                "revision": record.get("revision") or None,
             }
     return writes
 

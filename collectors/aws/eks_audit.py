@@ -92,14 +92,8 @@ def read_cluster(aws, region, name, discovered, declared, window, query, counter
         problems.append("cluster has no audit log group in the configured query scope")
         return result
     group = f"/aws/eks/{name}/cluster"
-    entries = [entry for entry in approvals if entry["region"] == region and entry["cluster"] == name]
-    expression = query(entries)
-    # Leave room for the end-of-window filter added by the Logs Insights client.
-    if len(EVENTS) + len(expression) > 9900:
-        problems.append("cluster activity approvals exceed the Logs Insights query size limit")
-        expression = query([])
     try:
-        result["audit"] = query_counts(aws, region, group, window, expression, counters)
+        result["audit"] = query_counts(aws, region, group, window, query, counters)
     except logs_insights.LogsInsightsError as error:
         message = str(error).lower()
         if "denied" in message or "not authorized" in message:
@@ -113,15 +107,12 @@ def read_cluster(aws, region, name, discovered, declared, window, query, counter
         totals = audit["totals"]
         binding_count = totals.get("rbac_binding_changes", 0)
         authenticated_writes = totals.get("writes", 0) - totals.get("anonymous_writes", 0)
-        if totals.get("approved_writes", 0) > authenticated_writes:
-            problems.append("approved write count exceeds the recorded authenticated writes")
-            totals["approved_writes"] = 0
         if approval_problem and (authenticated_writes or binding_count):
             problems.append(approval_problem)
         if "rbac_binding_changes" in counters:
             try:
                 audit["binding_changes"] = cluster_activity.binding_changes(
-                    aws, region, group, window, EVENTS, binding_count, entries)
+                    aws, region, group, window, EVENTS, binding_count, approvals)
             except logs_insights.LogsInsightsError:
                 problems.append("binding detail query did not complete successfully")
             except CollectionError as error:
@@ -157,9 +148,10 @@ def collect(target, query, counters, *, collect_details=None):
             problem = register_problem
             if register is not None and (region, name) not in scopes:
                 problem = "cluster-activity register does not declare this cluster"
-            cluster = read_cluster(aws, region, name, names, declared, window, query, counters, entries, problem)
+            approvals = [entry for entry in entries if entry["region"] == region and entry["cluster"] == name]
+            cluster = read_cluster(aws, region, name, names, declared, window, query, counters, approvals, problem)
             if collect_details and cluster["audit"] is not None:
-                collect_details(aws, env, target, region, window, cluster)
+                collect_details(aws, env, target, region, window, cluster, approvals)
             clusters.append(cluster)
         regions.append({"region": region, "problems": problems, "clusters": clusters})
     return {"check": os.environ["RSC_CHECK"], "target": target, "collected_at": fmt(datetime.now(timezone.utc)),

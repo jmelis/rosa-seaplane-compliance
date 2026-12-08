@@ -126,10 +126,11 @@ An hour without audit evidence is incomplete.
 
 **Evidence** Query EKS audit logs for creates, updates, patches, deletes, exec, attach, port forwarding
 and ephemeral containers. Identify writers by authenticated IAM principal or Kubernetes username.
-Match controller activity by actor, resource, namespace, subresource and verb in CloudWatch. Match
+Group controller activity by actor, target and verb in CloudWatch, then compare the counts with
+the reviewed scopes and their validity windows. Match
 reviewed operator records by audit ID, actor, target and approval window. For ZOA writes, look up
 the execution ID from the authenticated or impersonated service account and record the matching
-Trusted Action, cluster and execution time in private evidence. TokenReview and SubjectAccessReview
+Trusted Action, application revision, cluster and execution time in private evidence. TokenReview and SubjectAccessReview
 are audit events whose responses leave no stored object.
 
 **Test** Flag unexplained human or undeclared writes, including RBAC, service account and Secret changes.
