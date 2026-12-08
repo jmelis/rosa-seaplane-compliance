@@ -13,10 +13,30 @@ The [event window](../lib/day_window.py) includes the start of the selected UTC 
 | AWS CodePipeline | [codepipeline.py](../collectors/aws/codepipeline.py) | Pipeline executions and applied revisions |
 | AWS CloudWatch Logs Insights | [logs_insights.py](../collectors/aws/logs_insights.py) | Completed query rows and scan statistics for one approved log group and time window |
 | GitHub and Prow | [commits.py](../collectors/github/commits.py), [repository.sh](../collectors/github/repository.sh), [prow_tide_gate.py](../collectors/github/prow_tide_gate.py) | Merged commits, ancestry comparisons, PR reviews, required statuses, branch protection and Tide configuration |
+| Approved baselines | [registers.py](../collectors/github/registers.py) | Active entries, expiry status, declared scope and review provenance at a pinned private GitHub revision |
+| AWS network configuration | [network.py](../collectors/aws/network.py) | Public REST API stages and domain mappings, security-group rules, and VPC gateway endpoint routes and policies |
 | Prometheus through AWS API Gateway | [prometheus.py](../collectors/prometheus.py), [gateway.py](../collectors/aws/gateway.py), [sigv4.py](../collectors/aws/sigv4.py) | Instant and range query results from the regional metrics gateway |
 | Prowler | [prowler.py](../collectors/prowler.py) | Findings from the pinned scanner and selected checks in [prowler.yaml](../checks/change-logging/prowler.yaml) |
 
 Each source reader can be called independently of a check. For a single-source example, [no-long-term-keys/collect](../checks/no-long-term-keys/collect) reads an IAM credential report, takes its normalized list of principals, and adds the target and collection timestamps.
+
+A check can instantiate `RegisterReader(Gh(), config["records"])` once, with `config` from
+`environment.load()`, then call `read(name, environment=config["name"])` for `entry-points` and
+`network-paths` at the same default-branch revision. The reader verifies the
+last change and its independent OWNERS approval. Treat a `RegisterError` as incomplete evidence.
+Each YAML scope groups entries by environment, account, and region. The reader fills in those fields
+for check consumers. Entry-point DNS settings give the expected custom hostnames and whether an API
+Gateway default endpoint may serve traffic. Apply entries only within their declared scope and retain
+`provenance` with the result. An entry with an `expires` date stops authorizing the resource or path
+at midnight UTC on that date.
+
+[The network evidence builder](../collectors/network_baseline.py) uses `entry-points` for
+[`network-exposure`](../checks/network-exposure/check.yaml) and `network-paths` for
+[`vpc-traffic-rules`](../checks/vpc-traffic-rules/check.yaml) and
+[`service-link-protection`](../checks/service-link-protection/check.yaml). Each check compares
+only the resource types and paths it supports. Missing reviewed scope or unreadable configuration
+produces incomplete evidence. A DynamoDB gateway endpoint and route establish a configured path.
+An endpoint policy that explicitly denies insecure transport establishes TLS enforcement for that path.
 
 Logs Insights queries select their own evidence fields or aggregate counts. Use `aggregate=True` for
 aggregation queries and split busy windows when the service caps event rows. A completed query can

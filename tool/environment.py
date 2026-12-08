@@ -59,7 +59,20 @@ def load(name: str = None, environ: dict = None, env_dir: Path = ENV_DIR) -> dic
         accounts.append({"name": account, "snapshot_path": spec["snapshot-path"], "log_query_groups": query_groups})
     return {"name": name, "repos": list(doc.get("repos") or []), "regions": regions, "snapshot": doc["snapshot"],
             "saml_role": doc["saml-role"], "accounts": accounts,
+            "records": _records(doc.get("records"), path.name),
             "deployment": _deployment(doc.get("deployment"), [a["name"] for a in accounts], path.name)}
+
+
+def _records(block, filename):
+    if block is None:
+        return None
+    if (not isinstance(block, dict) or set(block) != {"repository", "registers"}
+            or not isinstance(block["repository"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", block["repository"])
+            or not isinstance(block["registers"], str)
+            or not re.fullmatch(r"[a-z0-9_-]+(?:/[a-z0-9_-]+)*", block["registers"])):
+        raise EnvironmentError_(f"{filename}: records needs a GitHub repository and a relative registers directory")
+    return block
 
 
 def _log_query_groups(groups, regions, filename, account):

@@ -22,6 +22,9 @@ repos:
   - openshift-online/rosa-seaplane-internal
   - openshift-online/rosa-seaplane-kube-applier
   - openshift-online/rosa-seaplane-zoa
+records:
+  repository: openshift-online/rosa-seaplane-internal
+  registers: compliance/registers
 accounts:
   central:
     snapshot-path: control_account_id

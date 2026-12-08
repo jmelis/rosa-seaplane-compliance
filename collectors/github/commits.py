@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from collectors.runtime import mask_account_ids
+from collectors.runtime import CollectionError, mask_account_ids
 from lib.day_window import parse_time, utc_iso
 
 MAX_PR_PAGES = 20
