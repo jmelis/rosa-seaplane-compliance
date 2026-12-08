@@ -18,4 +18,4 @@ class ProtectionTests(NetworkEvidenceCase):
         result = self.collect("service-link-protection", [ENDPOINT_PATH])
         path = result["regions"][0]["paths"][0]
         self.assertTrue(path["routed"])
-        self.assertIsNone(path["transport"])
+        self.assertEqual(path["transport"], "tls-not-required")

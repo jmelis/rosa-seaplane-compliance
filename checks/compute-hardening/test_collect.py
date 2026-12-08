@@ -37,6 +37,9 @@ if operation == "describe-instances":
 elif operation == "describe-launch-template-versions":
     assert args[args.index("--versions") + 1] == "7", args
     if mode == "partial":
+        print("An error occurred (UnauthorizedOperation)", file=sys.stderr)
+        sys.exit(1)
+    if mode == "retired":
         print("An error occurred (InvalidLaunchTemplateId.NotFound)", file=sys.stderr)
         sys.exit(1)
     result = {"LaunchTemplateVersions": [{"LaunchTemplateId": "lt-sample", "VersionNumber": 7,
@@ -106,6 +109,14 @@ class ComputeCollector(unittest.TestCase):
         self.assertFalse(region["instances"][0]["metadata_tokens_required"])
         self.assertEqual(region["launch_templates"], [])
         self.assertEqual(len(region["task_definitions"]), 2)
+
+    def test_retired_karpenter_template_uses_observed_instance_settings(self):
+        region, _ = self.collect("retired")
+        self.assertEqual(region["problems"], [])
+        self.assertFalse(region["instances"][0]["metadata_tokens_required"])
+        self.assertEqual(region["launch_templates"], [
+            {"id": "lt-sample", "version": 7, "retired": True, "metadata_tokens_required": None},
+        ])
 
     def test_verified_empty_service_inventory_is_complete(self):
         region, _ = self.collect("empty")

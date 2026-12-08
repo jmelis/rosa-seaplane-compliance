@@ -191,7 +191,7 @@ def denies_plaintext(statement, service):
 
 
 def endpoint_access(document, service):
-    """Identify broad access and proven TLS enforcement without simulating IAM."""
+    """Distinguish a proven TLS deny, an unrestricted policy, and an ambiguous policy."""
     statements = statement_list(document)
     if statements is None:
         return None, None
@@ -203,7 +203,11 @@ def endpoint_access(document, service):
     full_access = broad_allow
     if broad_allow and any(not denies_plaintext(s, service) for s in denies):
         full_access = None  # Other denies require a policy-aware assessment.
-    return full_access, "tls" if tls_deny else None
+    if tls_deny:
+        return full_access, "tls"
+    if full_access is True:
+        return full_access, "tls-not-required"
+    return full_access, None
 
 
 def vpc_inventory(aws, region):

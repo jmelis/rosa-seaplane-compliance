@@ -9,7 +9,7 @@ requirements:
 description: Checks IMDSv2 settings on running instances and their deployed launch template revisions. Reviews the current and still-running ECS service revisions for privileged containers, shared host namespaces, and writable root filesystems.
 limits:
 - Coverage includes running instances and service revisions observed through AWS APIs in the configured regions.
-- Karpenter settings are read from generated launch template revisions attached to running nodes. Unlaunched node classes and settings whose lineage is unavailable require Kubernetes evidence.
+- Karpenter settings are read from generated launch templates when the referenced revisions exist. When EC2 confirms a revision is gone, the check records its retirement and evaluates the applied setting on each running Karpenter node. Unlaunched node classes require Kubernetes evidence.
 - A launch template that omits its token setting needs account- or image-level evidence to establish the inherited setting.
 - Standalone tasks, host daemon configuration and runtime changes require separate evidence. Findings use the baseline rules. Exceptions require a separate scoped approval.
 rules:

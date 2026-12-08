@@ -27,6 +27,15 @@ test_dynamodb_route_alone_does_not_prove_tls if {
 	endswith(msg, "[rule: service-link.evidence-unverified]")
 }
 
+test_unrestricted_endpoint_policy_is_a_protection_violation if {
+	row := protection_sample.regions[0]
+	path := object.union(row.paths[0], {"transport": "tls-not-required"})
+	result := deny with input as object.union(protection_sample, {"regions": [object.union(row, {"paths": [path]})]})
+	count(result) == 1
+	some msg in result
+	endswith(msg, "[rule: service-link.protection-drift]")
+}
+
 test_missing_configured_route_fails if {
 	row := protection_sample.regions[0]
 	path := object.union(row.paths[0], {"routed": false, "transport": null, "authentication": null})

@@ -16,6 +16,7 @@ regions: [...{
 	launch_templates: [...{
 		id:                       string
 		version:                  int & >0
+		retired?:                 true
 		metadata_tokens_required: bool | null
 	}]
 	services: [...{

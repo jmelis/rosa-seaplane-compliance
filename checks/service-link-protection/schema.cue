@@ -17,7 +17,7 @@ regions: [...{
 		id: string
 		expected: {transport: string, authentication: string}
 		routed:         null | bool
-		transport:      null | "tls" | "mtls"
+		transport:      null | "tls" | "mtls" | "tls-not-required"
 		authentication: null | "aws-iam" | "other"
 	}]
 }]

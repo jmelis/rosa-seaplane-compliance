@@ -14,7 +14,7 @@ description: Compares transport and authentication evidence with the approved pr
 limits:
 - Covers TCP port 443 links in configured regions of the regional account.
 - API Gateway evidence covers deployed frontend routes. Caller authorization, backend integrations and live reachability require separate evidence.
-- A DynamoDB gateway endpoint route establishes a service path. This collector verifies required TLS when the endpoint policy explicitly denies insecure transport.
+- A DynamoDB gateway endpoint route establishes a service path. A universal endpoint-policy deny for insecure transport verifies TLS enforcement. An unconditional full-access policy leaves HTTP permitted at the endpoint-policy layer.
 - Load balancer targets, databases, caches and Kubernetes sender policies need additional collectors.
 rules:
   service-link.protection-drift:

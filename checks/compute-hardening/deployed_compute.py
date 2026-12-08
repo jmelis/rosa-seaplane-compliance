@@ -1,5 +1,7 @@
 """Normalize active instance, launch template, and service hardening evidence."""
 
+from collections import defaultdict
+
 from collectors.aws.client import AwsError
 from collectors.runtime import CollectionError, mask_account_ids
 
@@ -77,13 +79,25 @@ def read_instances(aws, region, problems):
 
 
 def read_launch_templates(aws, region, instances, problems):
-    references = {(ref["id"], ref["version"]) for instance in instances if (ref := instance["launch_template"])}
+    references = defaultdict(list)
+    for instance in instances:
+        if ref := instance["launch_template"]:
+            references[ref["id"], ref["version"]].append(instance)
     evidence = []
-    for template_id, version in sorted(references):
+    for (template_id, version), nodes in sorted(references.items()):
         reference = f"{template_id} version {version}"
-        response = read(aws, region, problems, reference, "ec2", "describe-launch-template-versions",
-                        "--launch-template-id", template_id, "--versions", str(version))
-        if response is None:
+        try:
+            response = aws.call("ec2", "describe-launch-template-versions", "--launch-template-id", template_id,
+                                "--versions", str(version), "--region", region, region=region)
+        except (AwsError, ValueError) as error:
+            absent = any(f"({code})" in str(error) for code in (
+                "InvalidLaunchTemplateId.NotFound", "InvalidLaunchTemplateId.VersionNotFound",
+            ))
+            if absent and all(node["karpenter"] and node["metadata_tokens_required"] is not None for node in nodes):
+                evidence.append({"id": template_id, "version": version, "retired": True,
+                                 "metadata_tokens_required": None})
+            else:
+                problems.append(f"{reference}: describe-launch-template-versions failed")
             continue
         try:
             versions = rows(response, "LaunchTemplateVersions")
