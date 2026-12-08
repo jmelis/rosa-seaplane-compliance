@@ -21,7 +21,8 @@ WRITE_FIELDS = cluster_activity.IDENTITY + r'''
          if(iam_principal != "", "iam",
          if(username like /^system:serviceaccount:/, "service",
          if(username like /^system:/, "system", if(username != "", "kubernetes", "unattributed"))))) as actor,
-         if(connected = 1 or (api_group = "" and resource = "pods" and subresource = "ephemeralcontainers"), 1, 0) as interactive'''
+         if(connected = 1 or (api_group = "" and resource = "pods" and subresource = "ephemeralcontainers"), 1, 0) as interactive,
+         if(username like /^system:node:[a-z0-9._-]+$/ and jsonStringify(e.user.groups) like /"system:nodes"/, 1, 0) as node_authenticated'''
 QUERY = WRITE_FIELDS + r'''
 | stats count(*) as records, sum(recognized) as audit_events, sum(write) as writes,
     sum(if(write = 1 and ((api_group = "rbac.authorization.k8s.io" and resource like /^(roles|rolebindings|clusterroles|clusterrolebindings)$/)

@@ -40,6 +40,8 @@ def write_approval(entries):
                  *(f"{_QL_TARGET[key]} = {json.dumps(value)}" for key, value in entry["target"].items())]
         if entry["kind"] == "controller-write":
             match.append("interactive = 0")
+            if entry.get("node-authenticated"):
+                match.append("node_authenticated = 1")
         else:
             match.append(f"e.auditID = {json.dumps(entry['audit-id'])}")
         terms.append("(" + " and ".join(match) + ")")

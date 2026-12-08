@@ -85,6 +85,7 @@
         },
         "audit-id": {"type": "string", "format": "uuid"},
         "impersonated-user": {"$ref": "#/$defs/identity"},
+        "node-authenticated": {"const": true},
         "role-ref": {"$ref": "#/$defs/role-ref"},
         "subjects": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/subject"}}
       },
@@ -95,7 +96,8 @@
         },
         {
           "if": {"properties": {"kind": {"const": "controller-write"}}},
-          "then": {"properties": {"audit-id": false, "impersonated-user": false}}
+          "then": {"properties": {"audit-id": false, "impersonated-user": false}},
+          "else": {"properties": {"node-authenticated": false}}
         },
         {
           "if": {"properties": {"kind": {"const": "binding"}}},
