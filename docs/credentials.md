@@ -8,10 +8,13 @@ Create a fine-grained personal access token for the repositories listed in `envi
 
 Fine-grained tokens expose commit statuses on private repositories. When a required check run cannot be read, the merge policy records incomplete evidence. An unreadable repository produces a target error in `results.json`. The remaining targets still run.
 
-Approved baselines use the `records` repository and directory in the environment definition. Grant
-read access to its repository metadata, contents, pull requests, and issue timelines and comments.
-The verification CLI prints counts and review provenance. A local validation checks a proposal's
-schema and scope before review.
+Baseline files use the repository, branch, and directory under `records` in the environment
+definition. An empty or omitted branch uses `main`. The reader uses repository metadata, Git
+references, and file contents. The branch protection and merge checks include the configured source
+automatically. The verification CLI prints counts and the source revision.
+A local validation checks a proposal's schema and scope before review.
+The branch protection check also reads the baseline repository's commit history, pull requests,
+changed files, issue timelines and comments for Prow approval evidence.
 
 ```sh
 python -m tool registers validate ../rosa-seaplane-internal/compliance/registers/entry-points.yaml

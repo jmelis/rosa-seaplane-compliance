@@ -1,4 +1,4 @@
-"""Validate baseline proposals or verify approved register provenance."""
+"""Validate local proposals or verify the pinned baseline and scope."""
 
 import argparse
 import json
@@ -14,7 +14,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     local = commands.add_parser("validate", help="validate a local YAML proposal")
     local.add_argument("file", type=Path)
-    remote = commands.add_parser("verify", help="verify the reviewed register on its default branch")
+    remote = commands.add_parser("verify", help="verify the baseline schema and scope on its configured branch")
     remote.add_argument("register", choices=REGISTERS)
     remote.add_argument("--env")
     args = parser.parse_args()

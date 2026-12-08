@@ -2,16 +2,11 @@ check:        "network-exposure"
 target:       string
 collected_at: string
 register: null | {
-	repository:        string
-	path:              string
-	branch:            string
-	revision:          string
-	blob:              string
-	pull_request:      int & >0
-	reviewed_revision: string
-	merged_revision:   string
-	approver:          string
-	approval_source:   "github-review" | "prow"
+	repository: string
+	path:       string
+	branch:     string
+	revision:   string
+	blob:       string
 }
 expired_ids: [...string]
 problems: [...string]

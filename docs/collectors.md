@@ -13,7 +13,7 @@ The [event window](../lib/day_window.py) includes the start of the selected UTC 
 | AWS CodePipeline | [codepipeline.py](../collectors/aws/codepipeline.py) | Pipeline executions and applied revisions |
 | AWS CloudWatch Logs Insights | [logs_insights.py](../collectors/aws/logs_insights.py) | Completed query rows and scan statistics for one approved log group and time window |
 | GitHub and Prow | [commits.py](../collectors/github/commits.py), [repository.sh](../collectors/github/repository.sh), [prow_tide_gate.py](../collectors/github/prow_tide_gate.py) | Merged commits, ancestry comparisons, PR reviews, required statuses, branch protection and Tide configuration |
-| Approved baselines | [registers.py](../collectors/github/registers.py) | Active entries, expiry status, declared scope and review provenance at a pinned private GitHub revision |
+| Baseline registers | [registers.py](../collectors/github/registers.py) | Active entries, expiry status, declared scope and file provenance at a pinned private GitHub revision |
 | AWS network configuration | [network.py](../collectors/aws/network.py) | Public REST API stages and domain mappings, security-group rules, and VPC gateway endpoint routes and policies |
 | Prometheus through AWS API Gateway | [prometheus.py](../collectors/prometheus.py), [gateway.py](../collectors/aws/gateway.py), [sigv4.py](../collectors/aws/sigv4.py) | Instant and range query results from the regional metrics gateway |
 | Prowler | [prowler.py](../collectors/prowler.py) | Findings from the pinned scanner and selected checks in [prowler.yaml](../checks/change-logging/prowler.yaml) |
@@ -22,8 +22,15 @@ Each source reader can be called independently of a check. For a single-source e
 
 A check can instantiate `RegisterReader(Gh(), config["records"])` once, with `config` from
 `environment.load()`, then call `read(name, environment=config["name"])` for `entry-points` and
-`network-paths` at the same default-branch revision. The reader verifies the
-last change and its independent OWNERS approval. Treat a `RegisterError` as incomplete evidence.
+`network-paths` at the same configured branch revision. The reader validates the files and records the
+repository, branch, revision, path and blob. Treat a `RegisterError` as incomplete evidence.
+`records.branch` defaults to `main` when omitted or empty. The repository checks automatically
+include the configured repository and branch and report their findings independently of the network
+results. The runner stores the results under `runs/`.
+[`merge-gate-enforced`](../checks/merge-gate-enforced/check.yaml) follows the latest write to
+each baseline file and its `OWNERS` file back to a Tide merge and verifies the Prow labels
+and independent `OWNERS` approval at merge time. [`merges-approved`](../checks/merges-approved/check.yaml) audits non-author review
+and required CI for PRs in its UTC window.
 Each YAML scope groups entries by environment, account, and region. The reader fills in those fields
 for check consumers. Entry-point DNS settings give the expected custom hostnames and whether an API
 Gateway default endpoint may serve traffic. Apply entries only within their declared scope and retain
@@ -34,7 +41,7 @@ at midnight UTC on that date.
 [`network-exposure`](../checks/network-exposure/check.yaml) and `network-paths` for
 [`vpc-traffic-rules`](../checks/vpc-traffic-rules/check.yaml) and
 [`service-link-protection`](../checks/service-link-protection/check.yaml). Each check compares
-only the resource types and paths it supports. Missing reviewed scope or unreadable configuration
+only the resource types and paths it supports. Missing scope or unreadable configuration
 produces incomplete evidence. A DynamoDB gateway endpoint and route establish a configured path.
 An endpoint policy that explicitly denies insecure transport establishes TLS enforcement for that path.
 

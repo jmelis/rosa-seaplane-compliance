@@ -63,6 +63,8 @@ def target_result(root, tmp, check, target, env_name, date):
         env["RSC_DATE"] = date
     if target["account"]:
         env.update(AWS_PROFILE=f"rsc-{target['account']}-ro", RSC_ACCOUNT=target["account"])
+    if target.get("branch"):
+        env["RSC_BASE_REF"] = target["branch"]
     with (tempfile.TemporaryDirectory(dir=tmp) as scratch,
           tempfile.TemporaryFile(mode="w+", errors="replace") as stderr):
         collected = Path(scratch) / (key + ".json")

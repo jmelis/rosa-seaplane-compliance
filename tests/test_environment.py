@@ -18,6 +18,19 @@ class Environments(unittest.TestCase):
         self.assertEqual([a["name"] for a in env["accounts"]], ["central", "regional", "management-mc01"])
         self.assertEqual(env["saml_role"], "rosa-hyperfleet-int-admin")
 
+    def test_registry_branch_defaults_to_main(self):
+        source = {"repository": "example/fork", "registers": "compliance/registers"}
+        for records in (source, {**source, "branch": None}, {**source, "branch": ""}):
+            with self.subTest(records=records):
+                self.assertEqual(environment._records(records, "integration.yaml")["branch"], "main")
+
+    def test_register_source_is_an_audited_target_at_the_configured_branch(self):
+        source = {"repository": "example/fork", "registers": "compliance/registers", "branch": "review/registers"}
+        target = {"name": "example/fork", "account": None, "branch": "review/registers"}
+        for repos in (["example/upstream"], ["example/upstream", "example/fork"]):
+            self.assertEqual(environment.targets({"repos": repos, "records": source}, "repos"),
+                             [{"name": "example/upstream", "account": None}, target])
+
     def test_stage_has_two_management_accounts(self):
         names = [a["name"] for a in environment.load("stage", {})["accounts"]]
         self.assertEqual(names, ["central", "regional", "management-mc01", "management-mc02"])

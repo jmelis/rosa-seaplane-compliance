@@ -24,4 +24,4 @@ rules:
   service-link.evidence-unverified:
     kind: incomplete
     title: Approved service link protections could not be verified
-    fix: Verify the approved register and collect configuration evidence that establishes the link, TLS and authentication.
+    fix: Verify baseline file access and collect configuration evidence that establishes the link, TLS and authentication.

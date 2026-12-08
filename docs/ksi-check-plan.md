@@ -38,10 +38,10 @@ coverage is verified across the boundary. Defer that evidence if coverage is una
   the collection day. Report the worst result for the day and keep each run. A change that weakens evidence
   capture fails the dependent checks for that day.
 - **Attribution.** Bind evidence to stable identities and records, such as a role ARN, principal ID, event ID
-  or PR review. Read registers from a private repository's default branch at a recorded commit. Verify
-  non-author approval by the named reviewer group, enforce expiry where applicable, and count exceptions
-  in results. Use private, validated templates for reviews and requests. Verify closure by an independent
-  reviewer and check for edits after closure.
+  or PR review. Read registers from the configured private repository and branch at a recorded commit. The
+  repository checks verify register change approval by the named reviewer group. Enforce expiry where
+  applicable and count exceptions in results. Use private, validated templates for reviews and requests.
+  Verify closure by an independent reviewer and check for edits after closure.
 - **Build and access.** Build shipped components and tools through Konflux. Use FIPS-validated cryptography
   and FIPS endpoints where required in the boundary. Use scoped read access for collection. The Kubernetes
   snapshot excludes Secrets.

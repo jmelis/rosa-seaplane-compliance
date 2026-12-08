@@ -7,12 +7,7 @@
     "path": "compliance/registers/entry-points.yaml",
     "branch": "main",
     "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "blob": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "pull_request": 42,
-    "reviewed_revision": "cccccccccccccccccccccccccccccccccccccccc",
-    "merged_revision": "dddddddddddddddddddddddddddddddddddddddd",
-    "approver": "example-reviewer",
-    "approval_source": "github-review"
+    "blob": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   },
   "expired_ids": [],
   "problems": [],

@@ -57,7 +57,8 @@ def load(name: str = None, environ: dict = None, env_dir: Path = ENV_DIR) -> dic
             raise EnvironmentError_(f"{path.name}: account {account!r} needs a name and a snapshot-path")
         query_groups = _log_query_groups(spec.get("log-query-groups", {}), regions, path.name, account)
         accounts.append({"name": account, "snapshot_path": spec["snapshot-path"], "log_query_groups": query_groups})
-    return {"name": name, "repos": list(doc.get("repos") or []), "regions": regions, "snapshot": doc["snapshot"],
+    repos = list(doc.get("repos") or [])
+    return {"name": name, "repos": repos, "regions": regions, "snapshot": doc["snapshot"],
             "saml_role": doc["saml-role"], "accounts": accounts,
             "records": _records(doc.get("records"), path.name),
             "deployment": _deployment(doc.get("deployment"), [a["name"] for a in accounts], path.name)}
@@ -66,13 +67,17 @@ def load(name: str = None, environ: dict = None, env_dir: Path = ENV_DIR) -> dic
 def _records(block, filename):
     if block is None:
         return None
-    if (not isinstance(block, dict) or set(block) != {"repository", "registers"}
+    required = {"repository", "registers"}
+    if (not isinstance(block, dict) or not required <= block.keys() or block.keys() - (required | {"branch"})
             or not isinstance(block["repository"], str)
             or not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", block["repository"])
             or not isinstance(block["registers"], str)
             or not re.fullmatch(r"[a-z0-9_-]+(?:/[a-z0-9_-]+)*", block["registers"])):
         raise EnvironmentError_(f"{filename}: records needs a GitHub repository and a relative registers directory")
-    return block
+    branch = block.get("branch")
+    if branch is not None and not isinstance(branch, str):
+        raise EnvironmentError_(f"{filename}: records.branch must be a branch name or empty")
+    return {**block, "branch": (branch or "").strip() or "main"}
 
 
 def _log_query_groups(groups, regions, filename, account):
@@ -231,7 +236,12 @@ if __name__ == "__main__":
 def targets(env, kind, account=None):
     dep = env.get("deployment") or {}
     if kind == "repos":
-        return [{"name": name, "account": None} for name in env["repos"]]
+        repos = {name: {"name": name, "account": None} for name in env["repos"]}
+        records = env.get("records")
+        if records:
+            name = records["repository"]
+            repos[name] = {"name": name, "account": None, "branch": records["branch"]}
+        return list(repos.values())
     if kind == "accounts":
         return [{"name": a["name"], "account": a["name"]} for a in env["accounts"]
                 if account is None or a["name"] == account]

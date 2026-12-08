@@ -37,4 +37,4 @@ rules:
   vpc.evidence-unverified:
     kind: incomplete
     title: Regional VPC evidence could not be verified
-    fix: Verify the approved register, EC2 inventory access and the named resources or endpoint policy.
+    fix: Verify baseline file access, EC2 inventory access and the named resources or endpoint policy.

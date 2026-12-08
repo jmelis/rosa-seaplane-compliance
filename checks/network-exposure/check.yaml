@@ -38,4 +38,4 @@ rules:
   exposure.evidence-unverified:
     kind: incomplete
     title: Public REST API exposure could not be verified
-    fix: Verify the approved register, AWS inventory access and support for the declared resource types and protections.
+    fix: Verify baseline file access, AWS inventory access and support for the declared resource types and protections.
