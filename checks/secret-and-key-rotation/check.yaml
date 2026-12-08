@@ -1,0 +1,27 @@
+id: secret-and-key-rotation
+title: AWS secret and encryption key rotation
+kind: state
+targets: accounts
+frequency: daily
+requirements:
+- id: KSI-SVC-ASM
+  why: Reviews AWS rotation settings and scheduled rotation deadlines for supported keys and secrets.
+description: Reads KMS and Secrets Manager rotation metadata without retrieving secret values.
+  Requires automatic rotation for eligible customer-managed KMS keys and checks for overdue AWS rotation schedules.
+limits:
+- Targets enabled customer-managed symmetric KMS keys with AWS-generated key material. Multi-Region KMS replicas and Secrets Manager replicas are evaluated through their primaries when the primary is within scope.
+- Secrets with no active Secrets Manager schedule need an approved rotation expectation to distinguish externally rotated credentials from missing rotation.
+- Non-AWS credentials, rotation of unsupported key types, workload configuration and successful rotation events require separate evidence.
+rules:
+  rotation.kms-disabled:
+    kind: violation
+    title: Automatic rotation is disabled for an eligible customer-managed KMS key
+    fix: Enable automatic rotation with the approved interval for the affected key.
+  rotation.overdue:
+    kind: violation
+    title: An AWS rotation schedule is overdue
+    fix: Investigate the AWS rotation status and verify the next successful rotation.
+  rotation.evidence-unverified:
+    kind: incomplete
+    title: AWS rotation evidence could not be verified
+    fix: Verify rotation metadata access and compare secrets without a schedule with their approved rotation expectations.

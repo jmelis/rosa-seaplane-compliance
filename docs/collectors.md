@@ -4,7 +4,7 @@ Start with the check’s executable `collect`. The runner calls it once per targ
 
 The [event window](../lib/day_window.py) includes the start of the selected UTC day and excludes the next midnight. It defaults to yesterday with a 120-minute settling period. Use `RSC_DATE` to select a completed day within the 90-day history window.
 
-## Source readers
+## Source collectors
 
 | Source | Code | Evidence returned |
 |---|---|---|
@@ -19,11 +19,16 @@ The [event window](../lib/day_window.py) includes the start of the selected UTC 
 | AWS network configuration | [network.py](../collectors/aws/network.py) | Public REST API stages and domain mappings, security-group rules, and VPC gateway endpoint routes and policies |
 | AWS Certificate Manager | [acm.py](../collectors/aws/acm.py) | Attached certificate inventory, expiration, and managed renewal status |
 | AWS storage encryption | [storage_encryption.py](../collectors/aws/storage_encryption.py) | EBS encryption defaults and volume settings, and the KMS key class for DynamoDB tables |
+| AWS DynamoDB | [dynamodb.py](../collectors/aws/dynamodb.py) | Regional table inventory and table metadata for encryption and resilience checks |
+| AWS credential rotation | [credential_rotation.py](../collectors/aws/credential_rotation.py) | KMS automatic rotation and Secrets Manager schedule metadata |
 | AWS EKS | [eks.py](../collectors/aws/eks.py) | Cluster discovery and description, with expected cluster names derived from configured log groups |
+| EKS audit events | [eks_audit.py](../collectors/aws/eks_audit.py) | Scoped CloudWatch audit coverage and normalized activity evidence |
+| AWS boundary discovery | [boundary.py](../collectors/aws/boundary.py) | Account identity, region availability, clusters, and pipelines |
+| AWS S3 policy exposure | [s3_policy.py](../collectors/aws/s3_policy.py) | S3 bucket inventory and the provider's public policy classification |
 | Prometheus through AWS API Gateway | [prometheus.py](../collectors/prometheus.py), [gateway.py](../collectors/aws/gateway.py), [sigv4.py](../collectors/aws/sigv4.py) | Instant and range query results from the regional metrics gateway |
 | Prowler | [prowler.py](../collectors/prowler.py) | Findings from the pinned scanner and selected checks in [prowler.yaml](../checks/change-logging/prowler.yaml) |
 
-Each source reader can be called independently of a check. For a single-source example, [no-long-term-keys/collect](../checks/no-long-term-keys/collect) reads an IAM credential report, takes its normalized list of principals, and adds the target and collection timestamps.
+Each source collector can be called independently of a check. For a single-source example, [no-long-term-keys/collect](../checks/no-long-term-keys/collect) reads an IAM credential report, takes its normalized list of principals, and adds the target and collection timestamps.
 
 A check can instantiate `RegisterReader(Gh(), config["records"])` once, with `config` from
 `environment.load()`, then call `read(name, environment=config["name"])` for `entry-points` and

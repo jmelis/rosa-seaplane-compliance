@@ -1,0 +1,29 @@
+id: cluster-direct-writes
+title: Kubernetes API write activity
+kind: event
+targets: accounts
+frequency: daily
+requirements:
+- id: KSI-CMT-LMC
+  why: Collects evidence of Kubernetes changes and interactive operations from the cluster audit stream.
+- id: KSI-MLA-RVL
+  why: Reviews daily cluster write activity and verifies positive audit evidence each hour.
+description: Counts successful Kubernetes API writes, interactive operations and sensitive resource changes
+  from EKS audit streams over the selected UTC day. Evaluates anonymous activity and evidence coverage.
+limits:
+- Covers declared EKS audit groups and completed API responses. Interactive connections count when the audit stream records their completion.
+- Actor classes use the authenticated provider ARN or Kubernetes username when available. Run evidence contains aggregate counts.
+- Attributing a write to approved automation or an operator request requires a reviewed actor map and approval records.
+rules:
+  cluster-writes.evidence-incomplete:
+    kind: incomplete
+    title: Write audit evidence is incomplete
+    fix: Verify query access, audit logging, hourly delivery and the audit fields for the affected cluster.
+  cluster-writes.approval-unverified:
+    kind: incomplete
+    title: Approval for observed writes has not been verified
+    fix: Reconcile the writes against reviewed identity, controller scope and operator approval records.
+  cluster-writes.anonymous:
+    kind: violation
+    title: An anonymous request successfully performed a mutating or interactive operation
+    fix: Review the affected API audit stream and require authenticated authorization on the exposed operation.

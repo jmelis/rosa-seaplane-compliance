@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from collectors.aws import eks_audit
+from collectors.runtime import run
+
+COUNTERS = ("writes", "sensitive_writes", "interactive_writes", "iam_writes", "service_writes", "system_writes",
+            "unattributed_writes", "anonymous_writes", "impersonated_writes", "unresolved_writes")
+QUERY = r'''| fields if(resource = "pods" and subresource like /^(exec|attach|portforward)$/, 1, 0) as connected,
+         if(verb like /^(create|update|patch|delete|deletecollection)$/, 1, 0) as mutating
+| fields if(completed = 1 and dry_run = 0 and uri != "" and (mutating = 1 or connected = 1)
+             and (successful = 1 or (connected = 1 and code = 101)), 1, 0) as write
+| fields if(username = "system:anonymous", "anonymous",
+         if(coalesce(e.user.extra.arn[0], "") like /^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:[^ ]+$/, "iam",
+         if(username like /^system:serviceaccount:/, "service",
+         if(username like /^system:/, "system", "unattributed")))) as actor
+| stats count(*) as records, sum(recognized) as audit_events, sum(write) as writes,
+    sum(if(write = 1 and ((api_group = "rbac.authorization.k8s.io" and resource like /^(roles|rolebindings|clusterroles|clusterrolebindings)$/)
+                        or (api_group = "" and resource like /^(secrets|serviceaccounts)$/)), 1, 0)) as sensitive_writes,
+    sum(if(write = 1 and (connected = 1 or (resource = "pods" and subresource = "ephemeralcontainers")), 1, 0)) as interactive_writes,
+    sum(if(write = 1 and actor = "iam", 1, 0)) as iam_writes,
+    sum(if(write = 1 and actor = "service", 1, 0)) as service_writes,
+    sum(if(write = 1 and actor = "system", 1, 0)) as system_writes,
+    sum(if(write = 1 and actor = "unattributed", 1, 0)) as unattributed_writes,
+    sum(if(write = 1 and actor = "anonymous", 1, 0)) as anonymous_writes,
+    sum(if(write = 1 and ispresent(e.impersonatedUser.username), 1, 0)) as impersonated_writes,
+    sum(if(completed = 1 and (mutating = 1 or connected = 1) and (code = 0 or uri = ""), 1, 0)) as unresolved_writes
+    by bin(1h) as hour'''
+
+
+if __name__ == "__main__":
+    run(lambda target: eks_audit.collect(target, QUERY, COUNTERS))

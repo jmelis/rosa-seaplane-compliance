@@ -1,6 +1,7 @@
 """Read EBS encryption and the key class used by DynamoDB tables."""
 
 from collectors.aws.client import AwsError
+from collectors.aws.dynamodb import describe_table, list_tables
 from collectors.runtime import CollectionError
 
 READ_ERRORS = (AwsError, CollectionError, OSError, ValueError, KeyError, TypeError, AttributeError)
@@ -35,10 +36,9 @@ def ebs_encryption(aws, region, evidence):
 
 
 def dynamodb_key(aws, region, name, key_cache):
-    response = aws.call("dynamodb", "describe-table", "--region", region, "--table-name", name, region=region)
-    table = response["Table"]
-    if table["TableName"] != name or table.get("TableStatus") not in {"ACTIVE", "UPDATING"}:
-        raise CollectionError("table identity or state is unverified")
+    table = describe_table(aws, region, name)
+    if table.get("TableStatus") not in {"ACTIVE", "UPDATING"}:
+        raise CollectionError("table state is unverified")
     # DynamoDB encrypts every table. The default service-owned key has no KMS key ARN.
     if "SSEDescription" not in table:
         if table["TableStatus"] == "UPDATING":
@@ -62,10 +62,7 @@ def dynamodb_key(aws, region, name, key_cache):
 
 def dynamodb_encryption(aws, region, evidence):
     try:
-        response = aws.call("dynamodb", "list-tables", "--region", region, region=region)
-        names = response["TableNames"]
-        if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
-            raise CollectionError("invalid table inventory")
+        names = list_tables(aws, region)
         evidence["tables_listed"] = len(names)
     except READ_ERRORS:
         evidence["problems"].append("DynamoDB table inventory could not be read")
