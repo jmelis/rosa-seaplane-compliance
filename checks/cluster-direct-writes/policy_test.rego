@@ -29,6 +29,13 @@ test_unreviewed_authenticated_activity_is_incomplete if {
 	has_rule(result, "cluster-writes.approval-unverified")
 }
 
+test_approved_writes_still_leave_anonymous_writes_as_violations if {
+	totals := {"writes": 3, "anonymous_writes": 1, "approved_writes": 2, "unattributed_writes": 0}
+	result := deny with input as evidence(totals, hours, 0, [])
+	count(result) == 1
+	has_rule(result, "cluster-writes.anonymous")
+}
+
 test_anonymous_write_and_missing_audit_hour_are_distinct if {
 	totals := {"writes": 1, "anonymous_writes": 1, "unattributed_writes": 0}
 	result := deny with input as evidence(totals, array.slice(hours, 1, 24), 0, [])

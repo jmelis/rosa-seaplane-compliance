@@ -47,7 +47,6 @@ deny contains msg if {
 review_labels := {
 	"admission_annotations": "admitted requests with policy annotations",
 	"pod_host_access": "pod writes with host namespace access",
-	"rbac_binding_changes": "authorization binding changes",
 	"network_policy_deletions": "network isolation policy deletions",
 	"external_service_writes": "service writes involving external access",
 	"anonymous_nonhealth": "successful anonymous requests outside conventional health paths",
@@ -69,6 +68,35 @@ deny contains msg if {
 	some counter, label in review_labels
 	cluster.audit.totals[counter] > 0
 	msg := with_rule("cluster-audit.review-required", sprintf("%s/%s: %d %s need review", [region.region, cluster.name, cluster.audit.totals[counter], label]))
+}
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	some cluster in region.clusters
+	approved := count([change |
+		some change in object.get(cluster.audit, "binding_changes", [])
+		is_string(change.approved_by)
+	])
+	review := cluster.audit.totals.rbac_binding_changes - approved
+	review > 0
+	msg := with_rule("cluster-audit.review-required", sprintf("%s/%s: %d authorization binding changes need review", [region.region, cluster.name, review]))
+}
+
+missing_binding_context(change) if change.role_ref == null
+
+missing_binding_context(change) if change.subjects == null
+
+deny contains msg if {
+	applies
+	some region in input.regions
+	some cluster in region.clusters
+	missing := count([change |
+		some change in object.get(cluster.audit, "binding_changes", [])
+		missing_binding_context(change)
+	])
+	missing > 0
+	msg := with_rule("cluster-audit.evidence-incomplete", sprintf("%s/%s: %d binding change(s) lack resulting role or subject details", [region.region, cluster.name, missing]))
 }
 
 deny contains msg if {

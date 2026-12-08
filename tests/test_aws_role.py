@@ -67,6 +67,11 @@ class Definition(unittest.TestCase):
             with self.subTest(action=action), self.assertRaisesRegex(r.DefinitionError, "configured log groups"):
                 load(GOOD.replace("iam:GetCredentialReport", action))
 
+    def test_execution_get_item_requires_table_scope(self):
+        for action in ("dynamodb:GetItem", "dynamodb:Get*"):
+            with self.subTest(action=action), self.assertRaisesRegex(r.DefinitionError, "configured execution tables"):
+                load(GOOD.replace("iam:GetCredentialReport", action))
+
     def test_scoped_query_actions_are_limited_to_the_two_read_operations(self):
         for action in ("logs:StopQuery", "logs:PutLogEvents", "logs:*"):
             with self.subTest(action=action), self.assertRaisesRegex(r.DefinitionError, "supported query action"):
@@ -126,11 +131,52 @@ class Policies(unittest.TestCase):
         with self.assertRaises(r.DefinitionError):
             r.inline_policy(definition, archive_role_arn=f"{arn}*")
 
+    def test_zoa_read_grants_get_item_and_service_decrypt_only_for_the_configured_table(self):
+        definition = r.load_definition()
+        table = "region-zoa-executions"
+        key = f"arn:aws:kms:us-east-1:{FAKE_ID}:key/fixture-key"
+        generic, read, decrypt = r.inline_policy(
+            definition, FAKE_ID, execution_tables={"us-east-1": table}, execution_keys={"us-east-1": key})["Statement"]
+        self.assertNotIn("dynamodb:GetItem", generic["Action"])
+        self.assertNotIn("kms:Decrypt", generic["Action"])
+        self.assertEqual(read["Action"], "dynamodb:GetItem")
+        self.assertEqual(read["Resource"], [f"arn:aws:dynamodb:us-east-1:{FAKE_ID}:table/{table}"])
+        self.assertEqual(read["Condition"]["StringEquals"], {"dynamodb:Select": "SPECIFIC_ATTRIBUTES"})
+        attributes = read["Condition"]["ForAllValues:StringEquals"]["dynamodb:Attributes"]
+        self.assertIn("executionId", attributes)
+        self.assertNotIn("params", attributes)
+        self.assertEqual((decrypt["Action"], decrypt["Resource"]), ("kms:Decrypt", key))
+        self.assertEqual(decrypt["Condition"]["StringEquals"], {
+            "kms:ViaService": "dynamodb.us-east-1.amazonaws.com",
+            "kms:EncryptionContext:aws:dynamodb:tableName": table,
+            "kms:EncryptionContext:aws:dynamodb:subscriberId": FAKE_ID,
+        })
+
+    def test_zoa_key_comes_from_the_actual_table_in_the_target_account(self):
+        tables = {"us-east-1": "region-zoa-executions"}
+        description = {"SSEDescription": {"KMSMasterKeyArn": f"arn:aws:kms:us-east-1:{FAKE_ID}:key/fixture-key"}}
+        with mock.patch.object(r.dynamodb, "describe_table", return_value=description):
+            self.assertEqual(r.zoa_execution_keys(mock.Mock(), FAKE_ID, tables),
+                             {"us-east-1": description["SSEDescription"]["KMSMasterKeyArn"]})
+            with self.assertRaises(r.DefinitionError):
+                r.zoa_execution_keys(mock.Mock(), OTHER_FAKE_ID, tables)
+
     def test_mask_hides_ids(self):
         self.assertEqual(r.mask(f"arn:aws:iam::{FAKE_ID}:role/x"), "arn:aws:iam::<ID>:role/x")
 
 
 class Safety(unittest.TestCase):
+    def test_execution_scope_is_planned_only_for_the_configured_account(self):
+        plans = {}
+        with mock.patch.object(sys, "argv", ["x", "plan", "--env", "integration"]), \
+                mock.patch.object(r.aws_access, "audit_archive", return_value=None), \
+                mock.patch.object(r.aws_access, "aws_environment", return_value=contextlib.nullcontext()), \
+                mock.patch.object(r, "cmd_plan", side_effect=lambda args, definition: plans.update(
+                    {args.ro_profile: args.execution_tables})):
+            r.main()
+        self.assertEqual(plans, {"rsc-central-ro": {}, "rsc-regional-ro": {"us-east-1": "regional-zoa-executions"},
+                                 "rsc-management-mc01-ro": {}})
+
     def test_archive_access_is_planned_only_for_central(self):
         archive = {"role_arn": f"arn:aws:iam::{OTHER_FAKE_ID}:role/archive-reader"}
         plans = {}

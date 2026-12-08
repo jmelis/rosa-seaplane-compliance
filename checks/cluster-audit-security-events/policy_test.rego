@@ -31,6 +31,18 @@ test_configuration_changes_need_exception_review if {
 	}
 }
 
+test_only_the_approved_bindings_are_cleared if {
+	totals := {"rbac_binding_changes": 2}
+	doc := evidence(totals, hours, 0, [])
+	changes := [{"approved_by": "approved-binding"}, {"approved_by": null}]
+	path := "/regions/0/clusters/0/audit/binding_changes"
+	reviewed := json.patch(doc, [{"op": "add", "path": path, "value": changes}])
+	result := deny with input as reviewed
+	count(result) == 1
+	some msg in result
+	contains(msg, "1 authorization binding changes need review")
+}
+
 test_definite_legacy_token_use_is_a_violation if {
 	result := deny with input as evidence({"legacy_tokens_used": 1}, hours, 0, [])
 	count(result) == 1

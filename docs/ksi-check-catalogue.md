@@ -109,21 +109,26 @@ used to attribute Kubernetes audit events.
 
 **KSIs** `CNA-DFP`, `CNA-EIS`, `CNA-IBP`, `CNA-MAT`, `CNA-ULN`, `IAM-SNU`, `MLA-EVC`
 
-**Evidence** Query each cluster's EKS audit stream in CloudWatch Logs Insights for the UTC day. Join
-audit annotations, verbs, request fields and caller identity to the approved exceptions.
+**Evidence** Query each cluster's EKS audit stream in CloudWatch Logs Insights for the UTC day. Keep
+each successful binding change's audit ID, actor, verb, binding, namespace, resulting role reference
+and subjects in private evidence. Compare those fields with the approved binding scopes and
+time-bounded exceptions.
 
-**Test** Flag unapproved admission violations, admitted privileged or host-access pods, escalating role
-bindings, NetworkPolicy deletions, and changes exposing Services. Flag legacy Secret-based service
-account tokens and anonymous requests outside approved health endpoints. An hour without audit evidence
-is incomplete.
+**Test** Flag recorded admission-policy violations, admitted pods using host namespaces, binding changes
+outside approved scopes, NetworkPolicy deletions, and changes exposing Services. Flag legacy
+Secret-based service account tokens and anonymous requests outside conventional health endpoints.
+An hour without audit evidence is incomplete.
 
 ### `cluster-direct-writes`
 
 **KSIs** `CMT-LMC`, `CMT-RMV`, `IAM-AAM`, `MLA-RVL`, `SVC-ACM`, `SVC-ASM`
 
 **Evidence** Query EKS audit logs for creates, updates, patches, deletes, exec, attach, port forwarding
-and ephemeral containers. Identify writers by authenticated ARN and correlate approved actions with the
-operator or ticket record.
+and ephemeral containers. Identify writers by authenticated IAM principal or Kubernetes username.
+Match controller activity by actor, resource, namespace, subresource and verb in CloudWatch. Match
+reviewed operator records by audit ID, actor, target and approval window. For ZOA writes, look up
+the execution ID from the authenticated or impersonated service account and record the matching
+Trusted Action, cluster and execution time in private evidence.
 
 **Test** Flag unexplained human or undeclared writes, including RBAC, service account and Secret changes.
 Scope controller exceptions by the actor, resource and namespace, including the kube-applier's declared

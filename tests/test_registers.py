@@ -39,6 +39,18 @@ def network_paths(**fields):
     return {"version": 1, "scopes": [{**SCOPE, "entries": [entry]}]}
 
 
+def cluster_activity(**fields):
+    entry = {
+        "id": "test-controller", "kind": "controller-write",
+        "actor": "kubernetes:system:serviceaccount:example:controller",
+        "target": {"api-group": "", "resource": "configmaps", "namespace": "example", "subresource": ""},
+        "verbs": ["update"], "starts": "2026-04-01T00:00:00Z", "expires": "2026-04-03T00:00:00Z",
+        "source-reference": REFERENCE,
+    }
+    entry.update(fields)
+    return {"version": 1, "scopes": [{**SCOPE, "cluster": "fixture-cluster", "entries": [entry]}]}
+
+
 def contents(path, text, sha=BLOB):
     return {"type": "file", "path": path, "encoding": "base64", "sha": sha,
             "content": base64.b64encode(text.encode()).decode()}
@@ -117,6 +129,22 @@ class RegisterValidation(unittest.TestCase):
     def test_shipped_environments_set_the_register_directory(self):
         for name in ("integration", "stage"):
             self.assertEqual(environment.load(name)["records"]["registers"], "compliance/registers")
+
+    def test_cluster_activity_requires_exact_selectors_and_a_nonempty_interval(self):
+        record = cluster_activity()
+        self.assertEqual(validate("cluster-activity", yaml.safe_dump(record)), record)
+        for fields in ({"actor": "kubernetes:system:serviceaccount:*"},
+                       {"kind": "operator-write"}, {"expires": "2026-04-01T00:00:00Z"}):
+            with self.subTest(fields=fields), self.assertRaises(RegisterError):
+                validate("cluster-activity", yaml.safe_dump(cluster_activity(**fields)))
+
+    def test_cluster_activity_keeps_approval_windows_for_backfills(self):
+        data = cluster_activity()
+        gh = GitHub(path="compliance/registers/cluster-activity.yaml", data=data)
+        result = RegisterReader(gh, RECORDS).read("cluster-activity", environment="integration", today=date(2026, 5, 1))
+        entry, = result["entries"]
+        self.assertEqual(entry["cluster"], "fixture-cluster")
+        self.assertEqual(entry["expires"], "2026-04-03T00:00:00Z")
 
 
 class BaselineProvenance(unittest.TestCase):

@@ -30,6 +30,8 @@ accounts:
     snapshot-path: control_account_id
   regional:
     snapshot-path: "{region}.rc_account_id"
+    zoa-execution-tables:
+      us-east-1: regional-zoa-executions
     # From the EKS and API Gateway Terraform modules. The REST stage is named prod
     # even in integration and stage.
     log-query-groups:

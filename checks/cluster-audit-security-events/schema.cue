@@ -2,6 +2,13 @@ check:        "cluster-audit-security-events"
 target:       string
 collected_at: string
 covers_date:  string
+approval_register?: null | {
+	repository: string
+	path:       string
+	branch:     string
+	revision:   string
+	blob:       string
+}
 window: {
 	start: string
 	end:   string
@@ -19,6 +26,28 @@ regions: [...{
 			}]
 			missing_hours: [...string]
 			invalid_records: int & >=0
+			binding_changes?: [...{
+				audit_id:          string
+				time:              string
+				actor:             string
+				impersonated_user: string
+				verb:              string
+				resource:          string
+				namespace:         string
+				name:              string
+				role_ref: null | {
+					apiGroup: string
+					kind:     string
+					name:     string
+				}
+				subjects: null | [...{
+					apiGroup:  string
+					kind:      string
+					name:      string
+					namespace: string
+				}]
+				approved_by: null | string
+			}]
 			totals: {
 				admission_annotations:      int & >=0
 				pod_host_access:            int & >=0

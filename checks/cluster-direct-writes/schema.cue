@@ -2,6 +2,13 @@ check:        "cluster-direct-writes"
 target:       string
 collected_at: string
 covers_date:  string
+approval_register?: null | {
+	repository: string
+	path:       string
+	branch:     string
+	revision:   string
+	blob:       string
+}
 window: {
 	start: string
 	end:   string
@@ -19,17 +26,50 @@ regions: [...{
 			}]
 			missing_hours: [...string]
 			invalid_records: int & >=0
+			zoa?: {
+				source: null | {
+					account: string
+					table:   string
+				}
+				problem: null | string
+				writes: [...{
+					audit_id:          string
+					received_at:       string
+					actor:             string
+					impersonated_user: string
+					pod_name:          string
+					verb:              string
+					api_group:         string
+					resource:          string
+					subresource:       string
+					namespace:         string
+					name:              string
+					execution_id:      null | string
+					problem:           null | string
+					execution: null | {
+						action:            string
+						mode:              "sync" | "async"
+						status:            string
+						dispatched_at:     string
+						completed_at:      string
+						approver_recorded: bool
+					}
+				}]
+			}
 			totals: {
-				writes:              int & >=0
-				sensitive_writes:    int & >=0
-				interactive_writes:  int & >=0
-				iam_writes:          int & >=0
-				service_writes:      int & >=0
-				system_writes:       int & >=0
-				unattributed_writes: int & >=0
-				anonymous_writes:    int & >=0
-				impersonated_writes: int & >=0
-				unresolved_writes:   int & >=0
+				writes:               int & >=0
+				sensitive_writes:     int & >=0
+				interactive_writes:   int & >=0
+				iam_writes:           int & >=0
+				service_writes:       int & >=0
+				system_writes:        int & >=0
+				kubernetes_writes?:   int & >=0
+				unattributed_writes:  int & >=0
+				anonymous_writes:     int & >=0
+				impersonated_writes:  int & >=0
+				unresolved_writes:    int & >=0
+				approved_writes?:     int & >=0
+				zoa_identity_writes?: int & >=0
 			}
 		}
 	}]

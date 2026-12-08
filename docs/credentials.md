@@ -57,6 +57,17 @@ python -m tool aws-role verify --env integration --account regional
 
 Repeat for `management-mc01` to verify its EKS group.
 
+### ZOA execution records
+
+The `zoa-execution-tables` map in the environment definition names the account, region and table
+that hold ZOA execution records. `cluster-direct-writes` uses that account's compliance role
+for execution metadata. Each cluster's own role reads its EKS audit stream.
+
+The grant allows `dynamodb:GetItem` for selected metadata on the declared table. When the table
+uses a KMS key, `aws-role apply` resolves that key from the table and grants `kms:Decrypt` through
+DynamoDB for that table's encryption context. `aws-role verify` checks the metadata read, denial
+of a full-item read, and denial of a read of action parameters.
+
 ### Organization trail archive
 
 Set `RSC_AUDIT_ARCHIVE_ROLE_ARN` and `RSC_AUDIT_ARCHIVE_BUCKET` in the private

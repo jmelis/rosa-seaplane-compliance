@@ -73,3 +73,9 @@ log-query-actions:
 audit-archive-assume-role:
   action: sts:AssumeRole
   needed-by: audit-log-protection
+
+# Read one projected execution record by ID from the table configured for this account.
+zoa-execution-read:
+  action: dynamodb:GetItem
+  kms-action: kms:Decrypt
+  needed-by: cluster-direct-writes

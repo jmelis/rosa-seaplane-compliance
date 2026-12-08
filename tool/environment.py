@@ -36,7 +36,7 @@ def available(env_dir: Path = ENV_DIR) -> list:
 
 
 def load(name: str = None, environ: dict = None, env_dir: Path = ENV_DIR) -> dict:
-    """Load account snapshot paths, regional log-query groups and deployment settings."""
+    """Load account snapshot paths, scoped evidence sources and deployment settings."""
     environ = os.environ if environ is None else environ
     name = name or environ.get("RSC_ENV") or DEFAULT_ENV
     path = env_dir / f"{name}.yaml"
@@ -56,7 +56,9 @@ def load(name: str = None, environ: dict = None, env_dir: Path = ENV_DIR) -> dic
         if not re.fullmatch(r"[a-z0-9-]+", account) or not (spec or {}).get("snapshot-path"):
             raise EnvironmentError_(f"{path.name}: account {account!r} needs a name and a snapshot-path")
         query_groups = _log_query_groups(spec.get("log-query-groups", {}), regions, path.name, account)
-        accounts.append({"name": account, "snapshot_path": spec["snapshot-path"], "log_query_groups": query_groups})
+        execution_tables = _zoa_execution_tables(spec.get("zoa-execution-tables", {}), regions, path.name, account)
+        accounts.append({"name": account, "snapshot_path": spec["snapshot-path"], "log_query_groups": query_groups,
+                         "zoa_execution_tables": execution_tables})
     repos = list(doc.get("repos") or [])
     return {"name": name, "repos": repos, "regions": regions, "snapshot": doc["snapshot"],
             "saml_role": doc["saml-role"], "accounts": accounts,
@@ -94,6 +96,16 @@ def _log_query_groups(groups, regions, filename, account):
         if len(set(names)) != len(names):
             raise EnvironmentError_(f"{label}.{region} lists a log group twice")
     return groups
+
+
+def _zoa_execution_tables(tables, regions, filename, account):
+    label = f"{filename}: {account}.zoa-execution-tables"
+    if not isinstance(tables, dict) or any(
+            region not in regions or not re.fullmatch(r"[a-z]{2}(?:-[a-z]+)+-[0-9]+", str(region))
+            or not isinstance(table, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{3,255}", table)
+            for region, table in tables.items()):
+        raise EnvironmentError_(f"{label} must map configured AWS regions to exact table names")
+    return tables
 
 
 def _deployment(block, account_names: list, filename: str):

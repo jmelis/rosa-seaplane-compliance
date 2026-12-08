@@ -10,7 +10,11 @@ from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parent
 ROOT = FOLDER.parents[1]
-TOTALS = json.loads((FOLDER / "fixtures" / "pass.json").read_text())["regions"][0]["clusters"][0]["audit"]["totals"]
+sys.path.insert(0, str(ROOT / "tests"))
+from cluster_activity_fakes import install_register
+
+TOTALS = {"approved_writes": 0, "kubernetes_writes": 0, "zoa_identity_writes": 0,
+          **json.loads((FOLDER / "fixtures" / "pass.json").read_text())["regions"][0]["clusters"][0]["audit"]["totals"]}
 ACTIVITY = {"writes": 2, "iam_writes": 1, "unattributed_writes": 1, "sensitive_writes": 1}
 SENTINEL = "synthetic-unexpected-record-body"
 AWS = r'''
@@ -21,9 +25,13 @@ from datetime import datetime, timedelta, timezone
 
 args = sys.argv[1:]
 assert args[:4] == ["--profile", "test-reader", "--output", "json"]
-assert args[args.index("--region") + 1] == "us-east-1"
 operation = tuple(args[4:6])
+if operation[0] != "sts":
+    assert args[args.index("--region") + 1] == "us-east-1"
 mode = os.environ["FIXTURE_MODE"]
+account = "1" * 12
+execution = "9fb2bc32-bced-4cbd-97d1-1b4c767bc399"
+day = os.environ["RSC_DATE"]
 if operation == ("eks", "list-clusters"):
     result = {"clusters": ["regional"]}
 elif operation == ("eks", "describe-cluster"):
@@ -31,15 +39,28 @@ elif operation == ("eks", "describe-cluster"):
 elif operation == ("logs", "start-query"):
     assert args[args.index("--log-group-name") + 1] == "/aws/eks/regional/cluster"
     ql = args[args.index("--query-string") + 1]
-    assert "kube-apiserver-audit-" in ql and "stats " in ql and "bin(1h)" in ql
+    assert "kube-apiserver-audit-" in ql
     assert "display @message" not in ql and "requestObject" not in ql
     if mode == "access-denied":
         sys.exit("AccessDeniedException")
-    result = {"queryId": "test-query"}
+    if "display audit_id" in ql:
+        assert mode == "zoa-link" and "filter write = 1" in ql
+        result = {"queryId": "zoa-query"}
+    else:
+        assert "stats " in ql and "bin(1h)" in ql
+        result = {"queryId": "test-query"}
+elif operation == ("logs", "get-query-results") and "zoa-query" in args:
+    event = {"actor_id": f"iam:arn:aws:iam::{account}:role/regional-zoa-lambda",
+             "impersonated_user": f"system:serviceaccount:zoa-jobs:zoa-exec-{execution}",
+             "verb": "patch", "api_group": "apps", "resource": "deployments", "object_namespace": "example"}
+    events = [dict(event, audit_id="matching-audit-id", received_at=f"{day}T01:10:01Z"),
+              dict(event, audit_id="late-audit-id", received_at=f"{day}T01:10:15Z")]
+    result = {"status": "Complete", "statistics": {"recordsMatched": 2},
+              "results": [[{"field": key, "value": value} for key, value in item.items()] for item in events]}
 elif operation == ("logs", "get-query-results"):
     assert args[args.index("--query-id") + 1] == "test-query"
     counters = json.loads(os.environ["FIXTURE_TOTALS"])
-    day = datetime.fromisoformat(os.environ["RSC_DATE"]).replace(tzinfo=timezone.utc)
+    day = datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
     hours = range(1, 24) if mode == "missing-hour" else range(24)
     rows = []
     for hour in hours:
@@ -51,6 +72,17 @@ elif operation == ("logs", "get-query-results"):
             row["@message"] = os.environ["FIXTURE_SENTINEL"]
         rows.append([{"field": key, "value": str(value)} for key, value in row.items()])
     result = {"status": "Complete", "statistics": {"recordsMatched": len(rows) * 2}, "results": rows}
+elif operation == ("sts", "get-caller-identity"):
+    result = {"Account": account}
+elif operation == ("dynamodb", "get-item"):
+    assert args[args.index("--table-name") + 1] == "regional-zoa-executions"
+    assert json.loads(args[args.index("--key") + 1]) == {"executionId": {"S": execution}}
+    aliases = json.loads(args[args.index("--expression-attribute-names") + 1])
+    assert "approvedBy" in aliases.values() and "params" not in aliases.values()
+    item = {"executionId": execution, "targetCluster": "regional", "executionMode": "sync",
+            "scope": "kube", "action": "example-action", "operator": os.environ["FIXTURE_SENTINEL"],
+            "status": "succeeded", "dispatchedAt": f"{day}T01:10:00Z", "completedAt": f"{day}T01:10:10Z"}
+    result = {"Item": {field: {"S": value} for field, value in item.items()}}
 else:
     raise SystemExit(f"unexpected operation: {operation}")
 print(json.dumps(result))
@@ -61,13 +93,15 @@ class AuditCollector(unittest.TestCase):
     def collect(self, mode):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
+            install_register(directory)
             aws = directory / "aws"
             aws.write_text(f"#!{sys.executable}\n" + AWS)
             aws.chmod(0o700)
             output = directory / "evidence.json"
             day = (datetime.now(timezone.utc).date() - timedelta(days=2)).isoformat()
+            activity = {**ACTIVITY, "zoa_identity_writes": 2} if mode == "zoa-link" else ACTIVITY
             env = dict(os.environ, PATH=f"{directory}:{os.environ['PATH']}", FIXTURE_MODE=mode, RSC_CHECK=FOLDER.name,
-                       FIXTURE_TOTALS=json.dumps(TOTALS), FIXTURE_ACTIVITY=json.dumps(ACTIVITY), FIXTURE_SENTINEL=SENTINEL,
+                       FIXTURE_TOTALS=json.dumps(TOTALS), FIXTURE_ACTIVITY=json.dumps(activity), FIXTURE_SENTINEL=SENTINEL,
                        RSC_OUT=str(output), RSC_ENV="integration", RSC_DATE=day, AWS_PROFILE="test-reader",
                        RSC_LOOKUP_INTERVAL="0")
             result = subprocess.run([sys.executable, FOLDER / "collect", "regional"], cwd=ROOT, env=env,
@@ -93,6 +127,17 @@ class AuditCollector(unittest.TestCase):
         self.assertEqual(len(audit["missing_hours"]), 1)
         self.assertTrue(audit["missing_hours"][0].endswith("T00:00:00Z"))
         self.assertEqual(audit["totals"], {**TOTALS, **ACTIVITY})
+
+    def test_links_zoa_write_in_execution_window_without_counting_it_as_approved(self):
+        cluster = self.collect("zoa-link")
+        self.assertEqual(cluster["problems"], [])
+        audit = cluster["audit"]
+        first, late = audit["zoa"]["writes"]
+        self.assertEqual(first["execution"]["action"], "example-action")
+        self.assertFalse(first["execution"]["approver_recorded"])
+        self.assertIsNone(late["execution"])
+        self.assertIn("time", late["problem"])
+        self.assertEqual(audit["totals"]["approved_writes"], 0)
 
     def test_denied_query_keeps_coverage_unknown(self):
         cluster = self.collect("access-denied")

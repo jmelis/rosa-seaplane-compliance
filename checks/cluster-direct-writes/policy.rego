@@ -56,7 +56,7 @@ deny contains msg if {
 	applies
 	some region in input.regions
 	some cluster in region.clusters
-	review := cluster.audit.totals.writes - cluster.audit.totals.anonymous_writes
+	review := cluster.audit.totals.writes - cluster.audit.totals.anonymous_writes - object.get(cluster.audit.totals, "approved_writes", 0)
 	review > 0
 	msg := with_rule("cluster-writes.approval-unverified", sprintf("%s/%s: %d write or interactive operation(s) require approval review, including %d with an unattributed actor", [region.region, cluster.name, review, cluster.audit.totals.unattributed_writes]))
 }

@@ -1,15 +1,17 @@
-"""Collect UTC-hour counts from EKS audit streams without returning audit records."""
+"""Collect UTC-hour counts and selected binding evidence from EKS audit streams."""
 
 import os
 from datetime import datetime, timedelta, timezone
 
-from collectors.aws import eks, logs_insights
+from collectors.aws import cluster_activity, eks, logs_insights
 from collectors.aws.client import Aws
+from collectors.github.commits import Gh
+from collectors.github.registers import RegisterError, RegisterReader
 from collectors.runtime import CollectionError
 from lib.day_window import configured_window, fmt, parse_time
 from tool import environment
 
-# Parse at the source. Callers append a stats query that returns numeric counts only.
+# Parse at the source and let callers limit which fields are returned.
 EVENTS = r'''filter @logStream like /^kube-apiserver-audit-/
 | fields jsonParse(@message) as e
 | fields if(e.kind = "Event" and e.apiVersion = "audit.k8s.io/v1" and ispresent(e.auditID), 1, 0) as recognized,
@@ -76,7 +78,7 @@ def query_counts(aws, region, group, window, expression, counters):
             "invalid_records": invalid_records, "totals": totals}
 
 
-def read_cluster(aws, region, name, discovered, declared, window, expression, counters):
+def read_cluster(aws, region, name, discovered, declared, window, query, counters, approvals, approval_problem):
     result = {"name": name, "problems": [], "audit": None}
     problems = result["problems"]
     if discovered is not None and name not in discovered:
@@ -89,8 +91,15 @@ def read_cluster(aws, region, name, discovered, declared, window, expression, co
     if name not in declared:
         problems.append("cluster has no audit log group in the configured query scope")
         return result
+    group = f"/aws/eks/{name}/cluster"
+    entries = [entry for entry in approvals if entry["region"] == region and entry["cluster"] == name]
+    expression = query(entries)
+    # Leave room for the end-of-window filter added by the Logs Insights client.
+    if len(EVENTS) + len(expression) > 9900:
+        problems.append("cluster activity approvals exceed the Logs Insights query size limit")
+        expression = query([])
     try:
-        result["audit"] = query_counts(aws, region, f"/aws/eks/{name}/cluster", window, expression, counters)
+        result["audit"] = query_counts(aws, region, group, window, expression, counters)
     except logs_insights.LogsInsightsError as error:
         message = str(error).lower()
         if "denied" in message or "not authorized" in message:
@@ -99,24 +108,61 @@ def read_cluster(aws, region, name, discovered, declared, window, expression, co
             problems.append("audit log query did not complete successfully")
     except CollectionError as error:
         problems.append(str(error))
+    audit = result["audit"]
+    if audit is not None:
+        totals = audit["totals"]
+        binding_count = totals.get("rbac_binding_changes", 0)
+        authenticated_writes = totals.get("writes", 0) - totals.get("anonymous_writes", 0)
+        if totals.get("approved_writes", 0) > authenticated_writes:
+            problems.append("approved write count exceeds the recorded authenticated writes")
+            totals["approved_writes"] = 0
+        if approval_problem and (authenticated_writes or binding_count):
+            problems.append(approval_problem)
+        if "rbac_binding_changes" in counters:
+            try:
+                audit["binding_changes"] = cluster_activity.binding_changes(
+                    aws, region, group, window, EVENTS, binding_count, entries)
+            except logs_insights.LogsInsightsError:
+                problems.append("binding detail query did not complete successfully")
+            except CollectionError as error:
+                problems.append(str(error))
     return result
 
 
-def collect(target, expression, counters):
+def collect(target, query, counters, *, collect_details=None):
     env = environment.load()
     account = next((candidate for candidate in env["accounts"] if candidate["name"] == target), None)
     if account is None:
         raise CollectionError("target account is not configured")
     window = configured_window(os.getenv("RSC_DATE"))
     aws = Aws(os.environ["AWS_PROFILE"])
+    register = None
+    register_problem = None
+    if any(eks.declared_clusters(account, region) for region in env["regions"]):
+        try:
+            register = RegisterReader(Gh(), env.get("records")).read("cluster-activity", environment=env["name"])
+        except RegisterError as error:
+            register_problem = str(error)
+    entries = [entry for entry in (register or {}).get("entries", []) if entry["account"] == target
+               and entry["starts"] < window["end"] and entry["expires"] > window["start"]]
+    scopes = {(scope["region"], scope["cluster"]) for scope in (register or {}).get("scope", [])
+              if scope["account"] == target}
     regions = []
     for region in env["regions"]:
         problems = []
         declared = eks.declared_clusters(account, region)
         names = eks.observe(problems, "cluster inventory", lambda: eks.list_clusters(aws, region), None)
-        clusters = [read_cluster(aws, region, name, names, declared, window, expression, counters)
-                    for name in sorted(set(names or []) | set(declared))]
+        clusters = []
+        for name in sorted(set(names or []) | set(declared)):
+            problem = register_problem
+            if register is not None and (region, name) not in scopes:
+                problem = "cluster-activity register does not declare this cluster"
+            cluster = read_cluster(aws, region, name, names, declared, window, query, counters, entries, problem)
+            if collect_details and cluster["audit"] is not None:
+                collect_details(aws, env, target, region, window, cluster)
+            clusters.append(cluster)
         regions.append({"region": region, "problems": problems, "clusters": clusters})
     return {"check": os.environ["RSC_CHECK"], "target": target, "collected_at": fmt(datetime.now(timezone.utc)),
             "covers_date": window["covers_date"], "window": {"start": window["start"], "end": window["end"]},
+            "approval_register": register["provenance"] if register else None,
             "regions": regions}

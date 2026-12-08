@@ -12,9 +12,10 @@ description: Reviews positive hourly EKS audit evidence and counts selected admi
   networking and legacy credential signals over the selected UTC day.
 limits:
 - Covers declared EKS audit groups. Admission and configuration counts use successful completed API responses.
-- Pod host-access and external Service signals require relevant fields in logged response metadata. Privileged containers, host paths and effective RBAC changes require additional evidence.
+- Pod host access and external Service checks use the logged response fields. Binding reviews retain the audit ID, authenticated actor, target, resulting role and subjects and compare them with scoped approvals.
+- Evaluating rules inside the referenced Role or ClusterRole requires separate evidence.
 - Conventional livez, readyz and healthz paths are excluded from the anonymous request review. Applying route, actor and exception decisions requires reviewed records.
-- Provider annotations and response fields are evaluated in the query. Only aggregate counts enter run evidence.
+- The collector retains selected binding fields in private run evidence. It aggregates all other signals.
 rules:
   cluster-audit.evidence-incomplete:
     kind: incomplete

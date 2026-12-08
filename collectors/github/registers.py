@@ -13,7 +13,7 @@ from collectors.github.commits import GhError, SHA_RE, branch_sha
 from collectors.runtime import CollectionError
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "registers/schema"
-REGISTERS = ("entry-points", "network-paths")
+REGISTERS = ("entry-points", "network-paths", "cluster-activity")
 
 
 class RegisterError(CollectionError):
@@ -63,15 +63,20 @@ def validate(name, text):
     ids = set()
     scopes = set()
     for row in record["scopes"]:
-        scope_key = (row["environment"], row["account"], row["region"])
+        scope_key = (row["environment"], row["account"], row["region"], row.get("cluster"))
         if scope_key in scopes:
-            raise RegisterError(f"{name} has a duplicate environment, account and region scope")
+            fields = "environment, account, region and cluster" if name == "cluster-activity" else "environment, account and region"
+            raise RegisterError(f"{name} has a duplicate {fields} scope")
         scopes.add(scope_key)
         selectors = set()
         for entry in row["entries"]:
             if entry["id"] in ids:
                 raise RegisterError(f"{name} entries have a duplicate ID")
             ids.add(entry["id"])
+            if name == "cluster-activity":
+                if entry["expires"] <= entry["starts"]:
+                    raise RegisterError("cluster activity has a reversed or empty approval window")
+                continue
             if name == "entry-points":
                 resource = entry["resource"]
                 if resource["type"] not in row["resource-types"]:
@@ -117,7 +122,7 @@ class RegisterReader:
             raise RegisterError(f"could not pin register branch {self.branch}") from None
 
     def read(self, name, *, environment, today=None):
-        """Return active entries in this environment and their provenance."""
+        """Return entries and provenance for this environment. Cluster approvals use event-time validity."""
         if name not in REGISTERS:
             raise RegisterError("unknown baseline register")
         path = f"{self.directory}/{name}.yaml"
@@ -140,6 +145,11 @@ class RegisterReader:
             scope.append({key: value for key, value in row.items() if key != "entries"})
             account, region = row["account"], row["region"]
             for entry in row["entries"]:
+                if name == "cluster-activity":
+                    # These approvals are matched against the audit event time, including on backfills.
+                    active.append({**entry, "environment": environment, "account": account, "region": region,
+                                   "cluster": row["cluster"]})
+                    continue
                 cutoff = entry.get("expires")
                 if cutoff and today >= date.fromisoformat(cutoff):
                     expired.append(entry["id"])
