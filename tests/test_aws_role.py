@@ -1,3 +1,4 @@
+import contextlib
 import json
 import sys
 import tempfile
@@ -57,7 +58,7 @@ class Definition(unittest.TestCase):
             load(GOOD.replace("arn:aws:iam::aws:policy/SecurityAudit", "arn:aws:iam::acct:policy/Mine"))
 
     def test_write_actions_are_rejected(self):
-        for act in ("iam:CreateUser", "s3:PutObject", "ec2:TerminateInstances", "iam:*"):
+        for act in ("iam:CreateUser", "s3:PutObject", "ec2:TerminateInstances", "iam:*", "sts:AssumeRole"):
             with self.assertRaises(r.DefinitionError, msg=act):
                 load(GOOD.replace("iam:GetCredentialReport", act))
 
@@ -115,11 +116,33 @@ class Policies(unittest.TestCase):
         policy = r.inline_policy(r.load_definition(), FAKE_ID, {})
         self.assertEqual([stmt["Sid"] for stmt in policy["Statement"]], ["ExplicitReadOnly"])
 
+    def test_archive_role_grant_uses_one_exact_arn(self):
+        definition = r.load_definition()
+        arn = f"arn:aws:iam::{OTHER_FAKE_ID}:role/archive-reader"
+        generic, archive = r.inline_policy(definition, archive_role_arn=arn)["Statement"]
+        self.assertNotIn("sts:AssumeRole", generic["Action"])
+        self.assertEqual(archive["Action"], "sts:AssumeRole")
+        self.assertEqual(archive["Resource"], arn)
+        with self.assertRaises(r.DefinitionError):
+            r.inline_policy(definition, archive_role_arn=f"{arn}*")
+
     def test_mask_hides_ids(self):
         self.assertEqual(r.mask(f"arn:aws:iam::{FAKE_ID}:role/x"), "arn:aws:iam::<ID>:role/x")
 
 
 class Safety(unittest.TestCase):
+    def test_archive_access_is_planned_only_for_central(self):
+        archive = {"role_arn": f"arn:aws:iam::{OTHER_FAKE_ID}:role/archive-reader"}
+        plans = {}
+        with mock.patch.object(sys, "argv", ["x", "plan", "--env", "integration"]), \
+                mock.patch.object(r.aws_access, "audit_archive", return_value=archive), \
+                mock.patch.object(r.aws_access, "aws_environment", return_value=contextlib.nullcontext()), \
+                mock.patch.object(r, "cmd_plan", side_effect=lambda args, definition: plans.update(
+                    {args.ro_profile: args.archive})):
+            r.main()
+        self.assertEqual(plans, {"rsc-central-ro": archive, "rsc-regional-ro": None,
+                                 "rsc-management-mc01-ro": None})
+
     def test_writes_need_an_explicit_yes(self):
         import argparse
         for fn in (r.cmd_apply, r.cmd_delete):

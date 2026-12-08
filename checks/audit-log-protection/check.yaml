@@ -7,13 +7,15 @@ requirements:
 - id: KSI-MLA-OSM
   why: Verifies protection settings and current recording for visible CloudTrail trails.
 - id: KSI-SVC-SIN
-  why: Checks audit trail encryption, file-validation settings, and destination access protections.
+  why: Checks audit file validation, S3 destination access protections, and encryption settings on configured CloudWatch log groups.
 description: Inventories CloudTrail trails visible in each configured account and region. Checks logging
-  state, file validation, customer-managed key associations, and readable S3 destination protections.
+  state, file validation, S3 destination protections, and encryption settings on configured CloudWatch log groups.
 limits:
 - Includes organization and multi-region trails visible to the collection role. Unreadable destination settings leave affected evidence incomplete.
+- The configured organization archive's bucket settings are collected once under the central target. Account targets still verify the trails visible in each account.
 - Reads encryption and retention settings for configured CloudWatch log group destinations. Matching retention to approved limits and deciding which trails require a log group need a reviewed log-source inventory.
 - Inspects bucket-level public-access configuration, policy classification, and ACL grants. Account settings, access points and object ACLs require separate evidence.
+- CloudTrail uses S3-managed encryption for log deliveries when trail SSE-KMS is disabled. The check does not inspect individual S3 objects or their encryption metadata.
 - Object Lock, key policy and health, archive sharing, SCPs, and delivery freshness require separate evidence.
 rules:
   audit-protection.trail-missing:
@@ -28,10 +30,6 @@ rules:
     kind: violation
     title: CloudTrail log-file validation is disabled
     fix: Enable log-file validation on the affected trail.
-  audit-protection.trail-key-missing:
-    kind: violation
-    title: The trail does not specify a customer-managed KMS key
-    fix: Associate the required audit encryption key with the trail.
   audit-protection.log-group-key-missing:
     kind: violation
     title: A CloudTrail log group lacks a KMS key association

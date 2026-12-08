@@ -13,7 +13,6 @@
           "organization": false,
           "logging": true,
           "file_validation": true,
-          "customer_key": true,
           "cloudwatch_configured": true,
           "cloudwatch": {
             "customer_key": true,

@@ -85,6 +85,10 @@ def load_definition(path: Path = DEFINITION) -> dict:
         raise DefinitionError("log-query-actions needs a supported query action and needed-by for each entry")
     if queries and (len(queries) != len(LOG_QUERY_ACTIONS) or {a["action"] for a in queries} != LOG_QUERY_ACTIONS):
         raise DefinitionError("log-query-actions must declare StartQuery and GetQueryResults once each")
+    archive = d.get("audit-archive-assume-role")
+    if archive is not None and (not isinstance(archive, dict) or archive.get("action") != "sts:AssumeRole"
+                                or not archive.get("needed-by")):
+        raise DefinitionError("audit-archive-assume-role must declare sts:AssumeRole with needed-by")
     return d
 
 
@@ -100,7 +104,7 @@ def log_group_arns(account, region, group):
     return [arn, f"{arn}:*"]
 
 
-def inline_policy(d: dict, account=None, log_query_groups=None) -> dict:
+def inline_policy(d: dict, account=None, log_query_groups=None, archive_role_arn=None) -> dict:
     statements = [{"Sid": "ExplicitReadOnly", "Effect": "Allow",
                    "Action": sorted({a["action"] for a in d["actions"]}), "Resource": "*"}]
     if log_query_groups and d.get("log-query-actions"):
@@ -108,6 +112,11 @@ def inline_policy(d: dict, account=None, log_query_groups=None) -> dict:
                      for arn in log_group_arns(account, region, group)]
         statements.append({"Sid": "QueryComplianceLogGroups", "Effect": "Allow",
                            "Action": sorted(a["action"] for a in d["log-query-actions"]), "Resource": resources})
+    if archive_role_arn and d.get("audit-archive-assume-role"):
+        if not aws_access.ROLE_ARN.fullmatch(archive_role_arn):
+            raise DefinitionError("audit archive access requires one IAM role ARN")
+        statements.append({"Sid": "AssumeAuditArchiveReader", "Effect": "Allow",
+                           "Action": "sts:AssumeRole", "Resource": archive_role_arn})
     return {"Version": "2012-10-17", "Statement": statements}
 
 
@@ -144,6 +153,8 @@ def cmd_plan(args, d) -> None:
         print(f"  scoped log queries: {', '.join(sorted(LOG_QUERY_ACTIONS))}")
         for region, groups in sorted(args.log_query_groups.items()):
             print(f"    {region}: {', '.join(groups)}")
+    if args.archive and d.get("audit-archive-assume-role"):
+        print("  sts:AssumeRole on the configured audit archive reader")
     print(f"  tags: {d.get('tags', {})}")
     print("No changes made (plan only).")
     del acct
@@ -153,7 +164,7 @@ def cmd_apply(args, d) -> None:
     if not args.yes:
         raise SystemExit("ERROR: refusing to write without --yes (run `plan` first)")
     acct = account_id(args.profile)
-    policy = inline_policy(d, acct, args.log_query_groups)
+    policy = inline_policy(d, acct, args.log_query_groups, args.archive["role_arn"] if args.archive else None)
     name = d["role-name"]
     tags = [f"Key={k},Value={v}" for k, v in d.get("tags", {}).items()]
     if existing(args.profile, name):
@@ -201,6 +212,11 @@ def cmd_verify(args, d) -> None:
         raise SystemExit("ERROR: the role cannot do something it needs")
     if args.log_query_groups and d.get("log-query-actions"):
         verify_log_queries(args, acct, arn)
+    if args.archive and d.get("audit-archive-assume-role"):
+        assumed = json.loads(aws(aws_access.AUDIT_ARCHIVE_PROFILE, "sts", "get-caller-identity"))
+        if assumed["Account"] != args.archive["owner"]:
+            raise SystemExit("ERROR: the audit archive profile is not in the configured bucket owner account")
+        print("  ok   audit archive reader role assumption")
     print("  verified: reads work, writes are not allowed.")
 
 
@@ -256,6 +272,7 @@ def main() -> None:
     try:
         d = load_definition()
         env = environment.load(args.env)
+        archive = aws_access.audit_archive()
         accounts = {a["name"]: a for a in env["accounts"]}
         names = list(accounts)
         chosen = names if args.account == "all" else [args.account]
@@ -270,6 +287,7 @@ def main() -> None:
                 args.profile = aws_access.admin_profile(name)
                 args.ro_profile = aws_access.readonly_profile(name)
                 args.log_query_groups = accounts[name]["log_query_groups"]
+                args.archive = archive if name == "central" else None
                 {"plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "delete": cmd_delete}[args.command](args, d)
     except (DefinitionError, environment.EnvironmentError_, aws_access.AccessError, logs_insights.LogsInsightsError) as e:
         sys.exit(f"ERROR: {mask(str(e))}")

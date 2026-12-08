@@ -29,8 +29,9 @@ incomplete. The metrics are corroboration pending trusted ingestion.
 CloudWatch Logs, and public access, Object Lock and bucket policy from S3. Read key settings from KMS,
 log-sharing configuration from CloudWatch Logs and IAM, and applicable SCPs from Organizations.
 
-**Test** A required trail must exist, use log-file validation and KMS, and deliver to a non-public bucket
-and an encrypted log group with approved retention. Flag unapproved log sharing and unrestricted
+**Test** A required trail must exist, use log-file validation, and deliver to a non-public bucket
+and an encrypted log group with approved retention. Accept S3-managed encryption for CloudTrail
+log delivery. Flag unapproved log sharing and unrestricted
 CloudTrail access. When the archive is in scope, require Object Lock in COMPLIANCE mode, a log-account
 key, and policies and SCPs that deny unauthorized deletion, logging changes and retention reductions.
 

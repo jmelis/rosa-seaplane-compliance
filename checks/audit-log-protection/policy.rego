@@ -34,14 +34,6 @@ deny contains msg if {
 	applies
 	some region in input.regions
 	some trail in region.trails
-	trail.customer_key == false
-	msg := with_rule("audit-protection.trail-key-missing", sprintf("%s: trail %s has no configured customer-managed KMS key", [region.region, trail.name]))
-}
-
-deny contains msg if {
-	applies
-	some region in input.regions
-	some trail in region.trails
 	trail.cloudwatch.customer_key == false
 	msg := with_rule("audit-protection.log-group-key-missing", sprintf("%s: the CloudWatch destination of trail %s has no KMS key association", [region.region, trail.name]))
 }
@@ -49,6 +41,18 @@ deny contains msg if {
 public_bucket(bucket) if bucket.policy_public == true
 
 public_bucket(bucket) if bucket.public_acl == true
+
+deny contains msg if {
+	applies
+	public_bucket(input.shared_archive.settings)
+	msg := with_rule("audit-protection.public-bucket-setting", sprintf("shared organization archive %s has a public policy or ACL grant", [input.shared_archive.name]))
+}
+
+deny contains msg if {
+	applies
+	some problem in input.shared_archive.problems
+	msg := with_rule("audit-protection.evidence-unverified", problem)
+}
 
 deny contains msg if {
 	applies

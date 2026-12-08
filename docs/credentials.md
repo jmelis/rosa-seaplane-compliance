@@ -57,6 +57,17 @@ python -m tool aws-role verify --env integration --account regional
 
 Repeat for `management-mc01` to verify its EKS group.
 
+### Organization trail archive
+
+Set `RSC_AUDIT_ARCHIVE_ROLE_ARN` and `RSC_AUDIT_ARCHIVE_BUCKET` in the private
+environment used for `aws-role plan`, `apply`, `verify`, and `make run`. The archive
+owner provides a role that trusts the central account's compliance role and can
+read the public-access block, policy status, and ACL of the named bucket.
+`aws-role apply --account central` grants assumption of that exact role. The
+collector reads the shared bucket once under the central target and supplies the
+role's account ID as the expected bucket owner. Each account collects its own
+trail configuration and bucket settings for its other trails.
+
 ## Local trust center
 
 `make push` needs local filesystem access. Set `TRUSTCENTER_DIR` to change the storage directory. Restrict access to its private side. If shared artifacts have a published address, set `TRUSTCENTER_BASE_URI` before running `make sdr` to include links to them.

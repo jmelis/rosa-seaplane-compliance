@@ -22,6 +22,14 @@ from .fedramp import ROOT
 PRECEDENCE = ["pass", "incomplete", "error", "fail"]
 
 
+def result_fields(result, *, coverage_complete):
+    return {
+        "result": result,
+        "verdict": result if result in ("pass", "fail") else "undetermined",
+        "evidence_coverage": "complete" if coverage_complete else "incomplete",
+    }
+
+
 def timestamp():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -81,7 +89,7 @@ def target_result(root, tmp, check, target, env_name, date):
             collected.rename(evidence)
             kinds = {item["kind"] for item in denials}
             result = "fail" if "violation" in kinds else "incomplete" if denials else "pass"
-            return {"result": result, "denials": denials}
+            return {**result_fields(result, coverage_complete="incomplete" not in kinds), "denials": denials}
         except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
             stderr.seek(0)
             lines = stderr.read().splitlines()[-20:]
@@ -96,7 +104,7 @@ def target_result(root, tmp, check, target, env_name, date):
             # Keep parseable collector output with the diagnostics for errored targets.
             if collected.is_file() and not collected.is_symlink() and _valid_json(collected):
                 collected.rename(log.with_suffix(".json"))
-            return {"result": "error", "error": " ".join(reason.splitlines())[:500]}
+            return {**result_fields("error", coverage_complete=False), "error": " ".join(reason.splitlines())[:500]}
 
 
 def _valid_json(path):
@@ -113,6 +121,7 @@ def findings(record, catalog):
         if check["result"] == "pass":
             continue
         lines += [f"## {key}", ""]
+        lines += [f"Verdict: **{check['verdict']}** · Evidence coverage: **{check['evidence_coverage']}**", ""]
         if not check["targets"]:
             lines.append("Error: no configured targets.")
         for name, target in check["targets"].items():
@@ -164,9 +173,12 @@ def run(root, env, catalog, date):
                        for target in environment.targets(env, check["targets"], check.get("account"))}
             counts = Counter(t["result"] for t in results.values())
             result = max(counts, key=PRECEDENCE.index, default="error")
-            record["checks"][key] = dict(kind=check["kind"], result=result, targets=results)
-            print(f"{key:<24} {check['kind']:<6} {result:<12} " +
-                  " ".join(f"{s}={counts[s]}" for s in PRECEDENCE), flush=True)
+            targets_complete = sum(t["evidence_coverage"] == "complete" for t in results.values())
+            summary = result_fields(result, coverage_complete=bool(results) and targets_complete == len(results))
+            record["checks"][key] = dict(kind=check["kind"], **summary, targets=results)
+            print(f"{key:<24} {check['kind']:<6} verdict={summary['verdict']:<12} "
+                  f"evidence={summary['evidence_coverage']:<10} "
+                  f"({targets_complete}/{len(results)} targets complete, {counts['error']} errors)", flush=True)
         record["finished_at"] = timestamp()
         (tmp / "results.json").write_text(json.dumps(record, indent=2) + "\n")
         (tmp / "findings.md").write_text(findings(record, catalog))

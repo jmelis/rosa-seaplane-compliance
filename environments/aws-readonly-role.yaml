@@ -68,3 +68,8 @@ log-query-actions:
     needed-by: cluster-direct-writes, cluster-audit-security-events, gateway-request-authentication
   - action: logs:GetQueryResults
     needed-by: cluster-direct-writes, cluster-audit-security-events, gateway-request-authentication
+
+# The central account's read-only role may assume the archive reader named in private runtime configuration.
+audit-archive-assume-role:
+  action: sts:AssumeRole
+  needed-by: audit-log-protection
