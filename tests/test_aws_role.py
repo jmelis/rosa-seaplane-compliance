@@ -174,6 +174,24 @@ class LogQueryVerification(unittest.TestCase):
                 r.verify_log_queries(self.args, FAKE_ID, self.role_arn)
         query.assert_not_called()
 
+    def test_verifies_resource_specific_results_for_multiple_arns(self):
+        results = [{"EvalActionName": action, "EvalDecision": "implicitDeny",
+                    "ResourceSpecificResults": [
+                        {"EvalResourceName": resource, "EvalResourceDecision": "implicitDeny"}
+                        for resource in self.outside]}
+                   for action in sorted(r.LOG_QUERY_ACTIONS)]
+        with mock.patch.object(r, "aws", return_value=json.dumps({"EvaluationResults": results})), \
+                mock.patch.object(r.logs_insights, "query") as query:
+            r.verify_log_queries(self.args, FAKE_ID, self.role_arn)
+            self.assertEqual(query.call_count, 2)
+            query.reset_mock()
+            # The action-level decision is still implicitDeny in a mixed response.
+            results[0]["ResourceSpecificResults"][1]["EvalResourceDecision"] = "allowed"
+            r.aws.return_value = json.dumps({"EvaluationResults": results})
+            with self.assertRaisesRegex(r.DefinitionError, "outside the allowed log groups"):
+                r.verify_log_queries(self.args, FAKE_ID, self.role_arn)
+            query.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -216,10 +216,14 @@ def verify_log_queries(args, account, role_arn):
         simulation = json.loads(aws(
             args.profile, "iam", "simulate-principal-policy", "--policy-source-arn", role_arn,
             "--action-names", *sorted(LOG_QUERY_ACTIONS), "--resource-arns", *outside))
-        denied = {(item.get("EvalActionName"), item.get("EvalResourceName"))
-                  for item in simulation.get("EvaluationResults", [])
-                  if item.get("EvalDecision") in ("implicitDeny", "explicitDeny")}
-        if denied != {(action, resource) for action in LOG_QUERY_ACTIONS for resource in outside}:
+        decisions = [(item.get("EvalActionName"), result.get("EvalResourceName"),
+                      result.get("EvalResourceDecision", result.get("EvalDecision")))
+                     for item in simulation.get("EvaluationResults", [])
+                     for result in item.get("ResourceSpecificResults") or [item]]
+        denied = {(action, resource) for action, resource, decision in decisions
+                  if decision in ("implicitDeny", "explicitDeny")}
+        expected = {(action, resource) for action in LOG_QUERY_ACTIONS for resource in outside}
+        if len(decisions) != len(expected) or denied != expected:
             raise DefinitionError(f"cannot verify that queries outside the allowed log groups are denied in {region}")
         for group in groups:
             logs_insights.query(reader, region=region, log_group=group, start=start, end=end,

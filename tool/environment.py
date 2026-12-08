@@ -215,12 +215,13 @@ if __name__ == "__main__":
     main()
 
 
-def targets(env, kind):
+def targets(env, kind, account=None):
     dep = env.get("deployment") or {}
     if kind == "repos":
         return [{"name": name, "account": None} for name in env["repos"]]
     if kind == "accounts":
-        return [{"name": a["name"], "account": a["name"]} for a in env["accounts"]]
+        return [{"name": a["name"], "account": a["name"]} for a in env["accounts"]
+                if account is None or a["name"] == account]
     if kind == "pipelines":
         return dep.get("pipelines", [])
     if kind == "clusters":

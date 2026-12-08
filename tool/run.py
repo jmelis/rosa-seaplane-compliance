@@ -159,7 +159,7 @@ def run(root, env, catalog, date):
                       tools=versions, checks={})
         for key, check in catalog.items():
             results = {target["name"]: target_result(root, tmp, check, target, env["name"], date)
-                       for target in environment.targets(env, check["targets"])}
+                       for target in environment.targets(env, check["targets"], check.get("account"))}
             counts = Counter(t["result"] for t in results.values())
             result = max(counts, key=PRECEDENCE.index, default="error")
             record["checks"][key] = dict(kind=check["kind"], result=result, targets=results)
@@ -190,8 +190,9 @@ def main():
         if args.check not in catalog:
             raise ValueError(f"unknown check {args.check}")
         catalog = {args.check: catalog[args.check]}
-    if not os.getenv("RSC_AWS_READY") and any(c["targets"] != "repos" and environment.targets(env, c["targets"])
-                                             for c in catalog.values()):
+    if not os.getenv("RSC_AWS_READY") and any(
+            c["targets"] != "repos" and environment.targets(env, c["targets"], c.get("account"))
+            for c in catalog.values()):
         command = [sys.executable, "-m", "tool", "run", "--env", args.env, "--date", date]
         if args.check:
             command.extend(["--check", args.check])

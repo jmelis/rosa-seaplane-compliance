@@ -25,6 +25,12 @@ class Environments(unittest.TestCase):
     def test_account_names_are_logical_names_only(self):
         self.assertEqual(environment.account_names("integration", {}), ["central", "regional", "management-mc01"])
 
+    def test_account_target_scope_uses_only_the_named_account(self):
+        env = environment.load("integration", {})
+        self.assertEqual(environment.targets(env, "accounts", "regional"),
+                         [{"name": "regional", "account": "regional"}])
+        self.assertEqual(environment.targets(env, "accounts", "outside"), [])
+
     def test_log_query_groups_are_assigned_to_their_own_accounts(self):
         for name in ("integration", "stage"):
             groups = {a["name"]: a["log_query_groups"] for a in environment.load(name, {})["accounts"]}

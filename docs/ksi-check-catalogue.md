@@ -239,8 +239,9 @@ forwarded requests. Consult Seaplane API application logs when investigating enr
 Read the declared RHOBS route policies and approved telemetry writer roles.
 
 **Test** On both gateways, unsigned or invalid requests must receive a 4xx from the gateway before
-forwarding. Each request forwarded to Seaplane API must carry an authenticated AWS caller ARN. A
-signed request that Seaplane API denies for missing account enrollment or Cedar grants is an expected
+forwarding. Each Seaplane API integration attempt must have an authenticated AWS caller ARN in the
+gateway log. Verify through application evidence that the identity reaches protected routes. A signed
+request that Seaplane API denies for missing account enrollment or Cedar grants is an expected
 application denial. For RHOBS, verify each forwarded caller against the policy for its route, including
 the approved writer roles on telemetry write routes. Require expected hourly writer evidence and
 complete query coverage. Report 403, 429 and 5xx totals and check attribution of Loki reads.
