@@ -9,13 +9,17 @@ from lib.day_window import parse_time
 POLICY_DELETE = r'''successful = 1 and dry_run = 0 and api_group = "networking.k8s.io"
     and resource = "networkpolicies" and verb like /^(delete|deletecollection)$/'''
 NAMESPACE_CONTROLLER = "kubernetes:system:serviceaccount:kube-system:namespace-controller"
+GARBAGE_COLLECTOR = "kubernetes:system:serviceaccount:kube-system:generic-garbage-collector"
 
 LIFECYCLE = r'''successful = 1 and dry_run = 0 and api_group = "" and resource = "namespaces"
     and (verb = "create" or verb = "delete" or subresource = "finalize")'''
-DIRECT_CLEANUP = r'''write = 1 and actor_id = "NAMESPACE_CONTROLLER" and impersonated_user = ""
-    and ((verb = "deletecollection" and subresource = "" and object_namespace != "")
-        or (api_group = "" and resource = "namespaces" and verb = "update"
-            and subresource like /^(status|finalize)$/))'''.replace("NAMESPACE_CONTROLLER", NAMESPACE_CONTROLLER)
+DIRECT_CLEANUP = r'''write = 1 and impersonated_user = ""
+    and ((actor_id = "NAMESPACE_CONTROLLER" and
+        ((verb = "deletecollection" and subresource = "" and object_namespace != "")
+            or (api_group = "" and resource = "namespaces" and verb = "update"
+                and subresource like /^(status|finalize)$/)))
+        or (actor_id = "GARBAGE_COLLECTOR" and verb = "delete" and subresource = "" and object_namespace != ""))'''.replace(
+            "NAMESPACE_CONTROLLER", NAMESPACE_CONTROLLER).replace("GARBAGE_COLLECTOR", GARBAGE_COLLECTOR)
 
 DETAILS = r'''
 | fields e.auditID as audit_id, e.requestReceivedTimestamp as received_at, e.stageTimestamp as completed_at,
@@ -87,7 +91,11 @@ def matched_deletions(rows, *, include_lifecycle=False):
             trustworthy_controller = row.get("actor_id") == NAMESPACE_CONTROLLER and not row.get("impersonated_user")
             fingerprint = (row.get("uid"), row.get("deletion_at"))
             if row["resource"] != "namespaces":
-                if trustworthy_controller and row["verb"] == "deletecollection":
+                namespace_cleanup = trustworthy_controller and row["verb"] == "deletecollection"
+                garbage_cleanup = (include_lifecycle and row.get("actor_id") == GARBAGE_COLLECTOR
+                                   and not row.get("impersonated_user") and row["verb"] == "delete"
+                                   and row.get("subresource") == "")
+                if namespace_cleanup or garbage_cleanup:
                     cleanup.append((start, end, row["audit_id"]))
                 continue
             if include_lifecycle and row.get("subresource") == "status":

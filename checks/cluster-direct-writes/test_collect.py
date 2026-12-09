@@ -208,10 +208,14 @@ class ReviewedWrites(unittest.TestCase):
         delete = event("delete", 1, resource="namespaces", object_name="example", verb="delete", **phase)
         cleanup = event("prune", 2, resource="secrets", object_namespace="example", verb="deletecollection")
         status = event("status", 3, resource="namespaces", object_name="example", verb="update", subresource="status", **phase)
+        garbage = dict(event("gc", 3, resource="pods", object_namespace="example", verb="delete", subresource=""),
+                       actor_id=namespace_cleanup.GARBAGE_COLLECTOR)
         finalize = event("finalize", 4, resource="namespaces", object_name="example", verb="update",
                          subresource="finalize", has_finalizers="0", **phase)
         outside = event("later", 5, resource="secrets", object_namespace="example", verb="deletecollection")
-        matches = namespace_cleanup.matched_deletions([outside, finalize, cleanup, status, delete], include_lifecycle=True)
-        self.assertEqual([match["audit_id"] for match in matches], ["prune", "status", "finalize"])
+        later_garbage = dict(garbage, audit_id="later-gc", received_at=outside["received_at"], completed_at=outside["completed_at"])
+        matches = namespace_cleanup.matched_deletions(
+            [outside, later_garbage, finalize, cleanup, status, garbage, delete], include_lifecycle=True)
+        self.assertEqual([match["audit_id"] for match in matches], ["prune", "status", "gc", "finalize"])
         self.assertEqual(namespace_cleanup.matched_deletions(
             [delete, cleanup, dict(finalize, uid="different")], include_lifecycle=True), [])
