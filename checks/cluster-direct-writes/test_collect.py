@@ -197,6 +197,7 @@ class ReviewedWrites(unittest.TestCase):
         reviewed_operator = dict(base, object_name="leader", audit_id="20", timestamp_ms=str(int(late)))
         independently_verified = dict(base, object_name="unreviewed", audit_id="30", timestamp_ms=str(int(early)),
                                       lifecycle={"kind": "temporary-access", "audit_id": "grant"})
+        overlapping_lifecycle = dict(independently_verified, lifecycle={"kind": "namespace-teardown", "audit_id": "delete"})
         entries = [scope, dict(scope, id="first", kind="operator-write", expires=end, **{"audit-id": "10"}),
                    dict(scope, id="second", kind="operator-write", expires=end, **{"audit-id": "20"})]
 
@@ -205,7 +206,7 @@ class ReviewedWrites(unittest.TestCase):
                                  result(duplicates_controller, reviewed_operator)]
             evidence = cluster_activity.collect_writes(
                 object(), "us-east-1", "group", window, "fields @timestamp", 6, entries,
-                verified=[duplicates_controller, independently_verified])
+                verified=[duplicates_controller, independently_verified, overlapping_lifecycle])
 
         groups = evidence["groups"]
         self.assertEqual(sum(group["count"] for group in groups), 6)

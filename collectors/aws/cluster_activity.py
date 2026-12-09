@@ -4,7 +4,7 @@ import json
 from bisect import bisect_right
 from collections import defaultdict
 from datetime import timedelta
-from itertools import pairwise
+from itertools import chain, pairwise
 
 from collectors.aws import logs_insights
 from collectors.runtime import CollectionError
@@ -75,14 +75,13 @@ def _operator_rows(read, expression, window, operators):
 
 def _exact_writes(read, expression, window, operators, verified):
     exact = {}
-    for row in verified:
+    for row in chain(verified, _operator_rows(read, expression, window, operators)):
         audit_id = row.get("audit_id")
-        if not audit_id or audit_id in exact:
-            raise CollectionError("lifecycle writes have a missing or duplicate audit ID")
-        exact[audit_id] = row
-    for row in _operator_rows(read, expression, window, operators):
-        prior = exact.setdefault(row["audit_id"], row)
-        if (_write_key(prior) != _write_key(row) or prior.get("timestamp_ms") != row.get("timestamp_ms")):
+        if not audit_id:
+            raise CollectionError("individual write is missing an audit ID")
+        prior = exact.setdefault(audit_id, row)
+        if prior is not row and (
+                _write_key(prior) != _write_key(row) or prior.get("timestamp_ms") != row.get("timestamp_ms")):
             raise CollectionError("write queries disagree about an audit ID")
     return exact.values()
 
