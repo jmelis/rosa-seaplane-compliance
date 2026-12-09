@@ -90,8 +90,8 @@ def _count_controller_writes(read, expression, window, controllers, total):
     return matched
 
 
-def approved_writes(aws, region, group, window, expression, total, entries):
-    """Count registered controller and operator writes once per matching audit event."""
+def approved_writes(aws, region, group, window, expression, total, entries, *, verified=()):
+    """Count registered and independently verified writes once per audit event."""
     controllers, operators = defaultdict(list), defaultdict(list)
     for entry in entries:
         if entry["kind"] == "controller-write":
@@ -104,6 +104,18 @@ def approved_writes(aws, region, group, window, expression, total, entries):
                                    expression=query, aggregate=aggregate, timeout_seconds=240)
 
     matched = _count_controller_writes(read, expression, window, controllers, total) if controllers else 0
+    verified_ids = set()
+    for row in verified:
+        audit_id = row["audit_id"]
+        if audit_id in verified_ids:
+            raise CollectionError("verified writes have a duplicate audit ID")
+        verified_ids.add(audit_id)
+        try:
+            at = fmt(parse_time(int(row["timestamp_ms"]) // 1000))
+            if not _controller_matches(controllers, row, at):
+                matched += 1
+        except (KeyError, ValueError, OverflowError, OSError):
+            raise CollectionError("verified writes lack a usable timestamp or target") from None
     operator_ids = list(operators)
     for offset in range(0, len(operator_ids), 200):
         audit_ids = operator_ids[offset:offset + 200]
@@ -119,7 +131,8 @@ def approved_writes(aws, region, group, window, expression, total, entries):
             seen.add(audit_id)
             try:
                 at = fmt(parse_time(int(row["timestamp_ms"]) // 1000))
-                if (any(_write_matches(entry, row, at) for entry in operators[audit_id])
+                if (audit_id not in verified_ids
+                        and any(_write_matches(entry, row, at) for entry in operators[audit_id])
                         and not _controller_matches(controllers, row, at)):
                     matched += 1
             except (KeyError, ValueError, OverflowError, OSError):

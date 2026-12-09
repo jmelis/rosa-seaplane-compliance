@@ -131,7 +131,8 @@ An hour without audit evidence is incomplete.
 and ephemeral containers. Identify writers by authenticated IAM principal or Kubernetes username.
 Group controller activity by actor, target and verb in CloudWatch, then compare the counts with
 the reviewed scopes and their validity windows. Match
-reviewed operator records by audit ID, actor, target and approval window. For ZOA writes, look up
+reviewed operator records by audit ID, actor, target and approval window. Match namespace controller
+cleanup to the deletion and finalization of the same namespace UID. For ZOA writes, look up
 the execution ID from the authenticated or impersonated service account and record the matching
 Trusted Action, application revision, cluster and execution time in private evidence. TokenReview and SubjectAccessReview
 are audit events whose responses leave no stored object.

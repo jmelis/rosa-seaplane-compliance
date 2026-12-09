@@ -15,9 +15,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 from cluster_activity_fakes import install_register
 
 sys.path.insert(0, str(ROOT))
-from collectors.aws import cluster_activity
+from collectors.aws import cluster_activity, namespace_cleanup
 
-TOTALS = {"approved_writes": 0, "kubernetes_writes": 0, "zoa_identity_writes": 0,
+TOTALS = {"approved_writes": 0, "kubernetes_writes": 0, "zoa_identity_writes": 0, "namespace_cleanup_writes": 0,
           **json.loads((FOLDER / "fixtures" / "pass.json").read_text())["regions"][0]["clusters"][0]["audit"]["totals"]}
 ACTIVITY = {"writes": 2, "iam_writes": 1, "unattributed_writes": 1, "sensitive_writes": 1}
 SENTINEL = "synthetic-unexpected-record-body"
@@ -180,17 +180,38 @@ class ReviewedWrites(unittest.TestCase):
         late = datetime.fromisoformat(cutoff).timestamp() * 1000
         duplicates_controller = dict(base, object_name="leader", audit_id="10", timestamp_ms=str(int(early)))
         reviewed_operator = dict(base, object_name="leader", audit_id="20", timestamp_ms=str(int(late)))
+        independently_verified = dict(base, object_name="unreviewed", audit_id="30", timestamp_ms=str(int(early)))
         entries = [scope, dict(scope, kind="operator-write", expires=end, **{"audit-id": "10"}),
                    dict(scope, kind="operator-write", expires=end, **{"audit-id": "20"})]
 
         with patch.object(cluster_activity.logs_insights, "query") as query:
             query.side_effect = [result(present, different_target), result(outside_window),
                                  result(duplicates_controller, reviewed_operator)]
-            count = cluster_activity.approved_writes(object(), "us-east-1", "group", window, "fields @timestamp", 6, entries)
+            count = cluster_activity.approved_writes(
+                object(), "us-east-1", "group", window, "fields @timestamp", 6, entries,
+                verified=[duplicates_controller, reviewed_operator, independently_verified])
 
-        self.assertEqual(count, 4)
+        self.assertEqual(count, 5)
         first, second, exact = [call.kwargs for call in query.call_args_list]
         self.assertEqual((first["start"], first["end"], second["start"], second["end"]), (start, cutoff, cutoff, end))
         self.assertIn("reviewed_name", first["expression"])
         self.assertNotIn(actor, first["expression"])
         self.assertIn('filter e.auditID in ["10", "20"]', exact["expression"])
+
+    def test_namespace_cleanup_requires_the_same_uid_to_be_finalized(self):
+        def event(audit_id, second, **fields):
+            at = f"2026-12-07T01:10:{second:02d}Z"
+            return dict(audit_id=audit_id, received_at=at, completed_at=at,
+                        actor_id=namespace_cleanup.NAMESPACE_CONTROLLER, impersonated_user="", **fields)
+
+        phase = {"uid": "original-uid", "deletion_at": "2026-12-07T01:10:01Z", "phase": "Terminating"}
+        delete = event("delete", 1, resource="namespaces", object_name="example", verb="delete", **phase)
+        cleanup = event("prune", 2, resource="secrets", object_namespace="example", verb="deletecollection")
+        status = event("status", 3, resource="namespaces", object_name="example", verb="update", subresource="status", **phase)
+        finalize = event("finalize", 4, resource="namespaces", object_name="example", verb="update",
+                         subresource="finalize", has_finalizers="0", **phase)
+        outside = event("later", 5, resource="secrets", object_namespace="example", verb="deletecollection")
+        matches = namespace_cleanup.matched_deletions([outside, finalize, cleanup, status, delete], include_lifecycle=True)
+        self.assertEqual([match["audit_id"] for match in matches], ["prune", "status", "finalize"])
+        self.assertEqual(namespace_cleanup.matched_deletions(
+            [delete, cleanup, dict(finalize, uid="different")], include_lifecycle=True), [])

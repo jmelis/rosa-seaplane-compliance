@@ -26,6 +26,12 @@ regions: [...{
 			}]
 			missing_hours: [...string]
 			invalid_records: int & >=0
+			namespace_cleanup?: [...{
+				namespace:             string
+				namespace_delete_id:   string
+				namespace_finalize_id: string
+				writes:                int & >=1
+			}]
 			zoa?: {
 				source: null | {
 					account: string
@@ -58,19 +64,20 @@ regions: [...{
 				}]
 			}
 			totals: {
-				writes:               int & >=0
-				sensitive_writes:     int & >=0
-				interactive_writes:   int & >=0
-				iam_writes:           int & >=0
-				service_writes:       int & >=0
-				system_writes:        int & >=0
-				kubernetes_writes?:   int & >=0
-				unattributed_writes:  int & >=0
-				anonymous_writes:     int & >=0
-				impersonated_writes:  int & >=0
-				unresolved_writes:    int & >=0
-				approved_writes?:     int & >=0
-				zoa_identity_writes?: int & >=0
+				writes:                    int & >=0
+				sensitive_writes:          int & >=0
+				interactive_writes:        int & >=0
+				iam_writes:                int & >=0
+				service_writes:            int & >=0
+				system_writes:             int & >=0
+				kubernetes_writes?:        int & >=0
+				unattributed_writes:       int & >=0
+				anonymous_writes:          int & >=0
+				impersonated_writes:       int & >=0
+				unresolved_writes:         int & >=0
+				approved_writes?:          int & >=0
+				zoa_identity_writes?:      int & >=0
+				namespace_cleanup_writes?: int & >=0
 			}
 		}
 	}]

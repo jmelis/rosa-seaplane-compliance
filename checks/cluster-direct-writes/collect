@@ -4,14 +4,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from collectors.aws import cluster_activity, eks_audit, logs_insights, zoa
+from collectors.aws import cluster_activity, eks_audit, logs_insights, namespace_cleanup, zoa
 from collectors.aws.client import Aws, AwsError
 from collectors.runtime import CollectionError, run
 from tool.aws_access import readonly_profile
 
 COUNTERS = ("writes", "sensitive_writes", "interactive_writes", "iam_writes", "service_writes", "system_writes",
             "kubernetes_writes", "unattributed_writes", "anonymous_writes", "impersonated_writes",
-            "unresolved_writes", "zoa_identity_writes")
+            "unresolved_writes", "zoa_identity_writes", "namespace_cleanup_writes")
 WRITE_FIELDS = cluster_activity.IDENTITY + r'''
 | fields if(api_group = "" and resource = "pods" and subresource like /^(exec|attach|portforward)$/, 1, 0) as connected,
          if(verb = "create" and subresource = "" and ((api_group = "authentication.k8s.io" and resource = "tokenreviews")
@@ -38,18 +38,29 @@ QUERY = WRITE_FIELDS + r'''
     sum(if(write = 1 and actor = "anonymous", 1, 0)) as anonymous_writes,
     sum(if(write = 1 and ispresent(e.impersonatedUser.username), 1, 0)) as impersonated_writes,
     sum(if(write = 1 and ZOA_IDENTITY, 1, 0)) as zoa_identity_writes,
+    sum(if(NAMESPACE_CLEANUP, 1, 0)) as namespace_cleanup_writes,
     sum(if(completed = 1 and (mutating = 1 or connected = 1) and (code = 0 or uri = ""), 1, 0)) as unresolved_writes
-    by bin(1h) as hour'''.replace("ZOA_IDENTITY", zoa.WRITE_IDENTITY)
+    by bin(1h) as hour'''.replace("ZOA_IDENTITY", zoa.WRITE_IDENTITY).replace("NAMESPACE_CLEANUP", namespace_cleanup.DIRECT_CLEANUP)
 
 
 def collect_details(aws, config, target, region, window, cluster, approvals):
     totals = cluster["audit"]["totals"]
     total = totals["writes"] - totals["anonymous_writes"]
     totals["approved_writes"] = 0
+    group = f"/aws/eks/{cluster['name']}/cluster"
+    expression = eks_audit.EVENTS + WRITE_FIELDS
+    verified = []
+    if count := totals["namespace_cleanup_writes"]:
+        try:
+            verified, summaries = namespace_cleanup.collect_writes(aws, region, group, window, expression, count)
+            cluster["audit"]["namespace_cleanup"] = summaries
+        except logs_insights.LogsInsightsError:
+            cluster["problems"].append("namespace cleanup write query did not complete successfully")
+        except CollectionError as error:
+            cluster["problems"].append(str(error))
     try:
-        group = f"/aws/eks/{cluster['name']}/cluster"
         totals["approved_writes"] = cluster_activity.approved_writes(
-            aws, region, group, window, eks_audit.EVENTS + WRITE_FIELDS, total, approvals)
+            aws, region, group, window, expression, total, approvals, verified=verified)
     except logs_insights.LogsInsightsError:
         cluster["problems"].append("write approval queries did not complete successfully")
     except CollectionError as error:
