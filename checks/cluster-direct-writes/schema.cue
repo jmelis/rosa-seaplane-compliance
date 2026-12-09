@@ -32,6 +32,11 @@ regions: [...{
 				namespace_finalize_id: string
 				writes:                int & >=1
 			}]
+			zoa_role_lifecycles?: [...{
+				execution_id:   string
+				grant_audit_id: string
+				write_audit_ids: [...string]
+			}]
 			zoa?: {
 				source: null | {
 					account: string

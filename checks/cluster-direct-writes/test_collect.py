@@ -15,7 +15,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 from cluster_activity_fakes import install_register
 
 sys.path.insert(0, str(ROOT))
-from collectors.aws import cluster_activity, namespace_cleanup
+from collectors.aws import cluster_activity, namespace_cleanup, zoa
+from lib.day_window import parse_time
 
 TOTALS = {"approved_writes": 0, "kubernetes_writes": 0, "zoa_identity_writes": 0, "namespace_cleanup_writes": 0,
           **json.loads((FOLDER / "fixtures" / "pass.json").read_text())["regions"][0]["clusters"][0]["audit"]["totals"]}
@@ -219,3 +220,16 @@ class ReviewedWrites(unittest.TestCase):
         self.assertEqual([match["audit_id"] for match in matches], ["prune", "status", "gc", "finalize"])
         self.assertEqual(namespace_cleanup.matched_deletions(
             [delete, cleanup, dict(finalize, uid="different")], include_lifecycle=True), [])
+
+    def test_temporary_grant_pair_must_match_actor_uid_and_execution_interval(self):
+        granted = parse_time("2026-12-07T01:10:02Z")
+        revoked = parse_time("2026-12-07T01:10:05Z")
+        actor = "iam:test-role"
+        create = dict(verb="create", actor_id=actor, impersonated_user="", uid="created-uid",
+                      completed_at="2026-12-07T01:10:01Z")
+        delete = dict(verb="delete", actor_id=actor, impersonated_user="", uid="created-uid",
+                      received_at="2026-12-07T01:10:04Z")
+        self.assertEqual(zoa._temporary_pair([create, delete], actor, granted, revoked), [create, delete])
+        self.assertEqual(zoa._temporary_pair([create, dict(delete, uid="recreated-uid")], actor, granted, revoked), [])
+        self.assertEqual(zoa._temporary_pair(
+            [create, dict(delete, received_at="2026-12-07T01:10:06Z")], actor, granted, revoked), [])

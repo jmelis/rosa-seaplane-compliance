@@ -142,10 +142,13 @@ def approved_writes(aws, region, group, window, expression, total, entries, *, v
     return matched
 
 
-def binding_changes(aws, region, group, window, events, count, entries):
-    if not count:
+def binding_changes(aws, region, group, window, events, count, entries, *, selection=None):
+    if count == 0:
         return []
-    query = events + IDENTITY + "\n| filter " + BINDING_CHANGE + r'''
+    query = events + IDENTITY + "\n| filter " + BINDING_CHANGE
+    if selection:
+        query += "\n| filter " + selection
+    query += r'''
 | fields e.auditID as audit_id, toMillis(@timestamp) as timestamp_ms,
          e.requestReceivedTimestamp as received_at,
          e.responseObject.roleRef.apiGroup as role_group, e.responseObject.roleRef.kind as role_kind,
@@ -154,7 +157,7 @@ def binding_changes(aws, region, group, window, events, count, entries):
           role_group, role_kind, role_name, subjects'''
     rows = logs_insights.query(aws, region=region, log_group=group, start=window["start"], end=window["end"],
                                expression=query, timeout_seconds=240)["rows"]
-    if len(rows) != count:
+    if count is not None and len(rows) != count:
         raise CollectionError("binding details disagree with the binding count")
     changes = []
     seen = set()

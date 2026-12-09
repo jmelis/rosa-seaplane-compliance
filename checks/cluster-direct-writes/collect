@@ -58,6 +58,20 @@ def collect_details(aws, config, target, region, window, cluster, approvals):
             cluster["problems"].append("namespace cleanup write query did not complete successfully")
         except CollectionError as error:
             cluster["problems"].append(str(error))
+    temporary_grants = [entry for entry in approvals if entry["kind"] == "zoa-binding"]
+    if temporary_grants:
+        try:
+            owner, table = zoa.execution_source(config, region)
+            reader = aws if owner == target else Aws(readonly_profile(owner))
+            rows, lifecycles = zoa.collect_role_lifecycles(
+                aws, reader, region, cluster["name"], table, window, eks_audit.EVENTS,
+                WRITE_FIELDS, temporary_grants)
+            verified.extend(rows)
+            cluster["audit"]["zoa_role_lifecycles"] = lifecycles
+        except (AwsError, logs_insights.LogsInsightsError):
+            cluster["problems"].append("temporary ZOA role write evidence could not be collected")
+        except CollectionError as error:
+            cluster["problems"].append(str(error))
     try:
         totals["approved_writes"] = cluster_activity.approved_writes(
             aws, region, group, window, expression, total, approvals, verified=verified)

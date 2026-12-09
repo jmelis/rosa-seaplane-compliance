@@ -234,3 +234,71 @@ def classify_bindings(aws, reader, region, cluster, table, window, events, chang
                 change["zoa"] = {"execution_id": execution_id, "action": execution["action"], "revision": revision,
                                  "role_create_id": create_id, "role_delete_id": delete_id}
                 break
+
+
+def _temporary_pair(rows, actor, granted, revoked, *, binding=False):
+    if len(rows) != 2 or {row["verb"] for row in rows} != {"create", "delete"}:
+        return []
+    created = next(row for row in rows if row["verb"] == "create")
+    deleted = next(row for row in rows if row["verb"] == "delete")
+    if (any(row["actor_id"] != actor or row["impersonated_user"] for row in rows)
+            or not created["uid"] or deleted["uid"] not in {"", created["uid"]}):
+        return []
+    try:
+        created_at = parse_time(created["received_at"] if binding else created["completed_at"])
+        deleted_at = parse_time(deleted["received_at"])
+    except (KeyError, ValueError):
+        return []
+    return rows if created_at <= granted <= deleted_at <= revoked else []
+
+
+def collect_role_lifecycles(aws, reader, region, cluster, table, window, events, writes, scopes):
+    """Verify writes surrounding a temporary execution grant whose role rules were reviewed."""
+    group = f"/aws/eks/{cluster}/cluster"
+    actors = json.dumps(sorted({entry["actor"] for entry in scopes}))
+    temporary = f'actor_id in {actors} and impersonated_user = "" and object_name like /^zoa-exec-/'
+    changes = cluster_activity.binding_changes(
+        aws, region, group, window, events, None, [], selection=temporary + ' and verb = "create"')
+    classify_bindings(aws, reader, region, cluster, table, window, events, changes, scopes)
+    grants = [change for change in changes if change.get("zoa")]
+    if not grants:
+        return [], []
+
+    query = events + writes + f'\n| filter write = 1 and {temporary}' + r'''
+| filter subresource = "" and verb like /^(create|delete)$/ and
+    ((api_group = "rbac.authorization.k8s.io" and resource like /^(roles|clusterroles|rolebindings|clusterrolebindings)$/)
+      or (api_group = "" and resource = "serviceaccounts" and object_namespace = "zoa-jobs"))
+| fields e.auditID as audit_id, e.requestReceivedTimestamp as received_at, e.stageTimestamp as completed_at,
+         toMillis(@timestamp) as timestamp_ms,
+         coalesce(e.responseObject.metadata.uid, e.responseObject.details.uid, e.objectRef.uid, "") as uid
+| display audit_id, received_at, completed_at, timestamp_ms, uid, actor_id, impersonated_user, api_group,
+          resource, subresource, verb, object_namespace, object_name, interactive, node_authenticated'''
+    rows = logs_insights.query(aws, region=region, log_group=group, start=window["start"], end=window["end"],
+                               expression=query, timeout_seconds=240)["rows"]
+    by_id, by_target = {}, defaultdict(list)
+    for row in rows:
+        audit_id = row.get("audit_id")
+        if not audit_id or audit_id in by_id:
+            raise CollectionError("ZOA temporary role writes have missing or repeated audit IDs")
+        by_id[audit_id] = row
+        by_target[row["resource"], row["object_namespace"], row["object_name"]].append(row)
+
+    verified, summaries = {}, []
+    for grant in grants:
+        ids = [grant["audit_id"], grant["zoa"]["role_create_id"], grant["zoa"]["role_delete_id"]]
+        if any(audit_id not in by_id for audit_id in ids):
+            raise CollectionError("a verified ZOA grant is missing a role lifecycle write")
+        try:
+            granted = parse_time(by_id[ids[0]]["received_at"])
+            revoked = parse_time(by_id[ids[2]]["received_at"])
+        except (KeyError, ValueError):
+            raise CollectionError("ZOA temporary role writes lack usable timestamps") from None
+        binding = by_target[grant["resource"], grant["namespace"], grant["name"]]
+        service_account = by_target["serviceaccounts", "zoa-jobs", grant["name"]]
+        for pair in (_temporary_pair(binding, grant["actor"], granted, revoked, binding=True),
+                     _temporary_pair(service_account, grant["actor"], granted, revoked)):
+            ids.extend(row["audit_id"] for row in pair if row["audit_id"] not in ids)
+        verified.update((audit_id, by_id[audit_id]) for audit_id in ids)
+        summaries.append({"execution_id": grant["zoa"]["execution_id"], "grant_audit_id": grant["audit_id"],
+                          "write_audit_ids": ids})
+    return list(verified.values()), summaries
