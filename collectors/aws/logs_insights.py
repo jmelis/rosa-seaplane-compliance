@@ -8,6 +8,7 @@ from lib.day_window import fmt, parse_time
 
 MAX_RESULTS = 100_000
 PAGE_SIZE = 10_000
+MAX_QUERY_LENGTH = 10_000
 
 
 class LogsInsightsError(CollectionError):
@@ -60,6 +61,8 @@ def query(aws, *, region, log_group, start, end, expression, aggregate=False, ti
     first, last = int(start.timestamp()), int(end.timestamp())
     # StartQuery includes the end timestamp. Filter it before any caller aggregation.
     query_string = f"filter toMillis(@timestamp) < {last * 1000}\n| {expression}"
+    if len(query_string) > MAX_QUERY_LENGTH:
+        raise LogsInsightsError("Logs Insights query exceeds the maximum query length")
     deadline = time.monotonic() + timeout_seconds
     started = _call(aws, region, "start-query", "--log-group-name", log_group,
                     "--start-time", str(first), "--end-time", str(last), "--query-string", query_string,

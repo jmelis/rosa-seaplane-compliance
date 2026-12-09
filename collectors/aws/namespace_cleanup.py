@@ -63,7 +63,8 @@ def collect_writes(aws, region, group, window, events, count):
     for match in matches:
         row = candidates.get(match["audit_id"])
         if row is not None:
-            verified.append(row)
+            verified.append(dict(row, lifecycle={"kind": "namespace-teardown",
+                                                 "audit_id": match["namespace_delete_id"]}))
             summaries[match["namespace"], match["namespace_delete_id"], match["namespace_finalize_id"]] += 1
     return verified, [dict(namespace=namespace, namespace_delete_id=deleted, namespace_finalize_id=finalized, writes=count)
                       for (namespace, deleted, finalized), count in sorted(summaries.items())]

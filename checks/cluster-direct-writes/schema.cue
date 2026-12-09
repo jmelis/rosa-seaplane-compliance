@@ -9,6 +9,40 @@ approval_register?: null | {
 	revision:   string
 	blob:       string
 }
+_utc_second: string & =~"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+_write_target: {
+	"api-group": string
+	resource:    string
+	subresource: string
+	namespace:   string
+	name?:       string
+}
+_write_scope: {
+	id:                string & !=""
+	start:             _utc_second
+	end:               _utc_second
+	actor:             string & !=""
+	impersonated_user: string
+	verbs: [...string]
+	node_authenticated: bool
+	target:             _write_target
+}
+_write_group: {
+	start:              _utc_second
+	end:                _utc_second
+	count:              int & >=1
+	actor:              string
+	impersonated_user:  string
+	verb:               string
+	interactive:        bool
+	node_authenticated: bool
+	target: _write_target & {name: string}
+	audit_id?: string & !=""
+	lifecycle?: {
+		kind:     "namespace-teardown" | "temporary-access"
+		audit_id: string & !=""
+	}
+}
 window: {
 	start: string
 	end:   string
@@ -26,6 +60,11 @@ regions: [...{
 			}]
 			missing_hours: [...string]
 			invalid_records: int & >=0
+			write_review?: {
+				controller_scopes: {[string]: {[string]: [..._write_scope]}}
+				operator_scopes: {[string]: [..._write_scope]}
+				groups: [..._write_group]
+			}
 			namespace_cleanup?: [...{
 				namespace:             string
 				namespace_delete_id:   string
@@ -80,7 +119,6 @@ regions: [...{
 				anonymous_writes:          int & >=0
 				impersonated_writes:       int & >=0
 				unresolved_writes:         int & >=0
-				approved_writes?:          int & >=0
 				zoa_identity_writes?:      int & >=0
 				namespace_cleanup_writes?: int & >=0
 			}

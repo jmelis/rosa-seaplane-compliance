@@ -129,14 +129,16 @@ An hour without audit evidence is incomplete.
 
 **Evidence** Query EKS audit logs for creates, updates, patches, deletes, exec, attach, port forwarding
 and ephemeral containers. Identify writers by authenticated IAM principal or Kubernetes username.
-Group controller activity by actor, target and verb in CloudWatch, then compare the counts with
-the reviewed scopes and their validity windows. Match
-reviewed operator records by audit ID, actor, target and approval window. Match namespace cleanup
+Group activity by actor, impersonated identity, target and verb in CloudWatch. Rego matches each
+group against the reviewed controller scopes and their validity windows. It checks reviewed operator
+records against a single audit ID, actor, target and approval window. The private evidence retains
+all groups and the reviewed scope IDs. The finding shows the 20 largest groups that still need review.
+Match namespace cleanup
 and garbage collection during teardown to the deletion and finalization of the same namespace UID.
 For ZOA writes, look up the execution ID from the authenticated or impersonated service account and
 record the matching Trusted Action, application revision, cluster and execution time in private
-evidence. Verify temporary role and service account writes against the reviewed rules and the
-audited grant lifecycle. TokenReview and SubjectAccessReview are audit events whose responses leave
+evidence. Verify temporary roles, service accounts and Jobs against the reviewed rules and the
+audited execution lifecycle. TokenReview and SubjectAccessReview are audit events whose responses leave
 no stored object.
 
 **Test** Flag unexplained human or undeclared writes, including RBAC, service account and Secret changes.

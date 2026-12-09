@@ -199,7 +199,7 @@ def classify_bindings(aws, reader, region, cluster, table, window, events, chang
         if execution_id and applicable:
             candidates.append((change, execution_id, applicable))
     if not candidates:
-        return
+        return {}
     result = logs_insights.query(aws, region=region, log_group=f"/aws/eks/{cluster}/cluster",
                                  start=window["start"], end=window["end"],
                                  expression=events + cluster_activity.IDENTITY + ROLE_EVENTS, timeout_seconds=240)
@@ -211,6 +211,7 @@ def classify_bindings(aws, reader, region, cluster, table, window, events, chang
             raise CollectionError("ZOA role evidence contains an invalid or repeated audit ID")
         seen.add(audit_id)
         role_events[(row["resource"], row["object_namespace"], row["object_name"])].append(row)
+    verified_executions = {}
     for change, execution_id, applicable in candidates:
         execution = read_execution(reader, region, table, execution_id)
         if (execution is None or execution.get("executionMode") not in {"sync", "async"}
@@ -233,10 +234,12 @@ def classify_bindings(aws, reader, region, cluster, table, window, events, chang
                 change["approved_by"] = entry["id"]
                 change["zoa"] = {"execution_id": execution_id, "action": execution["action"], "revision": revision,
                                  "role_create_id": create_id, "role_delete_id": delete_id}
+                verified_executions[execution_id] = execution
                 break
+    return verified_executions
 
 
-def _temporary_pair(rows, actor, granted, revoked, *, binding=False):
+def _temporary_pair(rows, actor, granted, revoked, *, binding=False, after_grant=False):
     if len(rows) != 2 or {row["verb"] for row in rows} != {"create", "delete"}:
         return []
     created = next(row for row in rows if row["verb"] == "create")
@@ -249,7 +252,8 @@ def _temporary_pair(rows, actor, granted, revoked, *, binding=False):
         deleted_at = parse_time(deleted["received_at"])
     except (KeyError, ValueError):
         return []
-    return rows if created_at <= granted <= deleted_at <= revoked else []
+    ordered = granted <= created_at <= deleted_at if after_grant else created_at <= granted <= deleted_at
+    return rows if ordered and deleted_at <= revoked else []
 
 
 def collect_role_lifecycles(aws, reader, region, cluster, table, window, events, writes, scopes):
@@ -259,20 +263,23 @@ def collect_role_lifecycles(aws, reader, region, cluster, table, window, events,
     temporary = f'actor_id in {actors} and impersonated_user = "" and object_name like /^zoa-exec-/'
     changes = cluster_activity.binding_changes(
         aws, region, group, window, events, None, [], selection=temporary + ' and verb = "create"')
-    classify_bindings(aws, reader, region, cluster, table, window, events, changes, scopes)
+    executions = classify_bindings(aws, reader, region, cluster, table, window, events, changes, scopes)
     grants = [change for change in changes if change.get("zoa")]
     if not grants:
         return [], []
 
-    query = events + writes + f'\n| filter write = 1 and {temporary}' + r'''
+    query = events + writes + f'\n| filter write = 1 and actor_id in {actors} and impersonated_user = ""' + r'''
 | filter subresource = "" and verb like /^(create|delete)$/ and
-    ((api_group = "rbac.authorization.k8s.io" and resource like /^(roles|clusterroles|rolebindings|clusterrolebindings)$/)
-      or (api_group = "" and resource = "serviceaccounts" and object_namespace = "zoa-jobs"))
+    ((object_name like /^zoa-exec-/ and
+       ((api_group = "rbac.authorization.k8s.io" and resource like /^(roles|clusterroles|rolebindings|clusterrolebindings)$/)
+         or (api_group = "" and resource = "serviceaccounts" and object_namespace = "zoa-jobs")))
+      or (api_group = "batch" and resource = "jobs" and object_namespace = "zoa-jobs" and object_name like /^zoa-/))
 | fields e.auditID as audit_id, e.requestReceivedTimestamp as received_at, e.stageTimestamp as completed_at,
          toMillis(@timestamp) as timestamp_ms,
+         coalesce(e.responseObject.spec.template.spec.serviceAccountName, "") as service_account,
          coalesce(e.responseObject.metadata.uid, e.responseObject.details.uid, e.objectRef.uid, "") as uid
 | display audit_id, received_at, completed_at, timestamp_ms, uid, actor_id, impersonated_user, api_group,
-          resource, subresource, verb, object_namespace, object_name, interactive, node_authenticated'''
+          resource, subresource, verb, object_namespace, object_name, interactive, node_authenticated, service_account'''
     rows = logs_insights.query(aws, region=region, log_group=group, start=window["start"], end=window["end"],
                                expression=query, timeout_seconds=240)["rows"]
     by_id, by_target = {}, defaultdict(list)
@@ -298,7 +305,18 @@ def collect_role_lifecycles(aws, reader, region, cluster, table, window, events,
         for pair in (_temporary_pair(binding, grant["actor"], granted, revoked, binding=True),
                      _temporary_pair(service_account, grant["actor"], granted, revoked)):
             ids.extend(row["audit_id"] for row in pair if row["audit_id"] not in ids)
-        verified.update((audit_id, by_id[audit_id]) for audit_id in ids)
-        summaries.append({"execution_id": grant["zoa"]["execution_id"], "grant_audit_id": grant["audit_id"],
+        execution_id = grant["zoa"]["execution_id"]
+        execution = executions[execution_id]
+        if execution["executionMode"] == "async":
+            jobs = by_target["jobs", "zoa-jobs", f"zoa-{execution_id}"]
+            matching_jobs = _temporary_pair(
+                jobs, grant["actor"], granted, parse_time(window["end"]), after_grant=True)
+            for created in matching_jobs:
+                if (created["verb"] == "create" and created.get("service_account") == grant["name"]
+                        and parse_time(created["completed_at"]) <= revoked):
+                    ids.extend(row["audit_id"] for row in matching_jobs)
+        lifecycle = {"kind": "temporary-access", "audit_id": grant["audit_id"]}
+        verified.update((audit_id, dict(by_id[audit_id], lifecycle=lifecycle)) for audit_id in ids)
+        summaries.append({"execution_id": execution_id, "grant_audit_id": grant["audit_id"],
                           "write_audit_ids": ids})
     return list(verified.values()), summaries

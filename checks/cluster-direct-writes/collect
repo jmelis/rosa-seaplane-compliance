@@ -46,7 +46,6 @@ QUERY = WRITE_FIELDS + r'''
 def collect_details(aws, config, target, region, window, cluster, approvals):
     totals = cluster["audit"]["totals"]
     total = totals["writes"] - totals["anonymous_writes"]
-    totals["approved_writes"] = 0
     group = f"/aws/eks/{cluster['name']}/cluster"
     expression = eks_audit.EVENTS + WRITE_FIELDS
     verified = []
@@ -73,10 +72,10 @@ def collect_details(aws, config, target, region, window, cluster, approvals):
         except CollectionError as error:
             cluster["problems"].append(str(error))
     try:
-        totals["approved_writes"] = cluster_activity.approved_writes(
+        cluster["audit"]["write_review"] = cluster_activity.collect_writes(
             aws, region, group, window, expression, total, approvals, verified=verified)
     except logs_insights.LogsInsightsError:
-        cluster["problems"].append("write approval queries did not complete successfully")
+        cluster["problems"].append("write group or individual event query did not complete successfully")
     except CollectionError as error:
         cluster["problems"].append(str(error))
     collect_zoa(aws, config, target, region, window, cluster)

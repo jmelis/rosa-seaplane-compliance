@@ -1,7 +1,9 @@
-"""Match Kubernetes audit events to reviewed activity in the private register."""
+"""Collect Kubernetes write groups and binding changes for activity review."""
 
 import json
+from bisect import bisect_right
 from collections import defaultdict
+from datetime import timedelta
 from itertools import pairwise
 
 from collectors.aws import logs_insights
@@ -27,119 +29,134 @@ BINDING_CHANGE = r'''successful = 1 and dry_run = 0 and verb like /^(create|upda
 _WRITE_TARGET = {"api-group": "api_group", "resource": "resource", "subresource": "subresource",
                  "namespace": "object_namespace", "name": "object_name"}
 _WRITE_FIELDS = ("actor_id", "impersonated_user", "verb", "interactive", "node_authenticated", *_WRITE_TARGET.values())
-_AUTHENTICATED_WRITES = "\n| filter write = 1 and actor != \"anonymous\""
+_NON_ANONYMOUS_WRITES = '\n| filter write = 1 and actor != "anonymous"'
 
 
-def _write_matches(entry, row, at):
-    return (entry["starts"] <= at < entry["expires"]
-            and entry["actor"] == row["actor_id"]
-            and entry.get("impersonated-user", "") == row["impersonated_user"]
-            and row["verb"] in entry["verbs"]
-            and all(row[_WRITE_TARGET[key]] == value for key, value in entry["target"].items())
-            and (not entry.get("node-authenticated") or row["node_authenticated"] == "1"))
+def _write_key(row):
+    try:
+        key = tuple(row[field] for field in _WRITE_FIELDS)
+    except KeyError:
+        raise CollectionError("write evidence lacks identity or target fields") from None
+    if row["interactive"] not in ("0", "1") or row["node_authenticated"] not in ("0", "1"):
+        raise CollectionError("write evidence lacks usable identity or operation flags")
+    return key
 
 
-def _controller_matches(controllers, row, at):
-    return (row["interactive"] == "0"
-            and any(_write_matches(entry, row, at) for entry in controllers.get(row["actor_id"], ())))
+def _write_group(row, start, end, count):
+    return {"start": start, "end": end, "count": count, "actor": row["actor_id"],
+            "impersonated_user": row["impersonated_user"], "verb": row["verb"],
+            "interactive": row["interactive"] == "1", "node_authenticated": row["node_authenticated"] == "1",
+            "target": {field: row[column] for field, column in _WRITE_TARGET.items()}}
 
 
-def _grouped_writes(expression, entries):
-    named_types = sorted({f"{target['api-group']}/{target['resource']}"
-                          for entry in entries if "name" in (target := entry["target"])})
-    group = expression + _AUTHENTICATED_WRITES
-    fields = (*_WRITE_FIELDS[:-1], "reviewed_name")
-    names = f'if(concat(api_group, "/", resource) in {json.dumps(named_types)}, object_name, "")'
-    if not named_types:
-        names = '""'
-    if len(group) + len(names) > 9500:
-        names = "object_name"
-    return group + f"\n| fields {names} as reviewed_name\n| stats count(*) as count by " + ", ".join(fields)
+def _review_scope(entry):
+    return {"id": entry["id"], "actor": entry["actor"], "verbs": entry["verbs"],
+            "start": entry["starts"], "end": entry["expires"], "target": entry["target"],
+            "impersonated_user": entry.get("impersonated-user", ""),
+            "node_authenticated": entry.get("node-authenticated", False)}
 
 
-def _count_controller_writes(read, expression, window, controllers, total):
-    entries = [entry for scopes in controllers.values() for entry in scopes]
-    start, end = window["start"], window["end"]
-    # A group can count against a scope only while that scope is active.
-    boundaries = {value for entry in entries for key in ("starts", "expires")
-                  if start < (value := entry[key]) < end}
-    query = _grouped_writes(expression, entries)
-    observed = matched = 0
-    for first, last in pairwise(sorted({start, end, *boundaries})):
-        result = read(query, first, last, aggregate=True)
+def _operator_rows(read, expression, window, operators):
+    operator_ids = list(operators)
+    # Keep the query below the length limit with UUIDs and the audit expression.
+    for offset in range(0, len(operator_ids), 100):
+        audit_ids = operator_ids[offset:offset + 100]
+        query = (expression + f"\n| filter e.auditID in {json.dumps(audit_ids)}"
+                 + "\n| fields e.auditID as audit_id, toMillis(@timestamp) as timestamp_ms"
+                 + "\n| display audit_id, timestamp_ms, " + ", ".join(_WRITE_FIELDS))
         seen = set()
-        window_count = 0
-        for row in result["rows"]:
-            row["object_name"] = row.pop("reviewed_name", None)
-            try:
-                count = int(row["count"])
-                key = tuple(row[field] for field in _WRITE_FIELDS)
-            except (KeyError, ValueError):
-                raise CollectionError("grouped write evidence lacks a usable count or target") from None
-            if count <= 0 or None in key or key in seen:
-                raise CollectionError("grouped write evidence contains an invalid or repeated group")
-            seen.add(key)
-            window_count += count
-            if _controller_matches(controllers, row, first):
-                matched += count
-        if window_count != result["statistics"]["recordsMatched"]:
-            raise CollectionError("grouped write counts disagree with the query result")
-        observed += window_count
-    if observed != total:
-        raise CollectionError("grouped write counts disagree with the authenticated write total")
-    return matched
+        for row in read(query, window["start"], window["end"])["rows"]:
+            audit_id = row.get("audit_id")
+            if audit_id not in audit_ids or audit_id in seen:
+                raise CollectionError("operator write evidence contains an unexpected or repeated audit ID")
+            seen.add(audit_id)
+            yield row
 
 
-def approved_writes(aws, region, group, window, expression, total, entries, *, verified=()):
-    """Count registered and independently verified writes once per audit event."""
-    controllers, operators = defaultdict(list), defaultdict(list)
+def _exact_writes(read, expression, window, operators, verified):
+    exact = {}
+    for row in verified:
+        audit_id = row.get("audit_id")
+        if not audit_id or audit_id in exact:
+            raise CollectionError("lifecycle writes have a missing or duplicate audit ID")
+        exact[audit_id] = row
+    for row in _operator_rows(read, expression, window, operators):
+        prior = exact.setdefault(row["audit_id"], row)
+        if (_write_key(prior) != _write_key(row) or prior.get("timestamp_ms") != row.get("timestamp_ms")):
+            raise CollectionError("write queries disagree about an audit ID")
+    return exact.values()
+
+
+def _write_counts(read, query, start, end):
+    result = read(query, start, end, aggregate=True)
+    counts = {}
+    for row in result["rows"]:
+        key = _write_key(row)
+        try:
+            count = int(row["count"])
+        except (KeyError, ValueError):
+            raise CollectionError("grouped write evidence lacks a usable count") from None
+        if count <= 0 or key in counts:
+            raise CollectionError("grouped write evidence contains an invalid or repeated group")
+        counts[key] = count
+    if sum(counts.values()) != result["statistics"]["recordsMatched"]:
+        raise CollectionError("grouped write counts disagree with the query result")
+    return counts
+
+
+def collect_writes(aws, region, group, window, expression, total, entries, *, verified=()):
+    """Keep write counts disjoint and send the observations and reviewed scopes to policy."""
+    controllers = defaultdict(lambda: defaultdict(list))
+    operators = defaultdict(list)
+    start, end = window["start"], window["end"]
+    boundaries = {start, end}
     for entry in entries:
         if entry["kind"] == "controller-write":
-            controllers[entry["actor"]].append(entry)
-        if entry["kind"] == "operator-write":
-            operators[entry["audit-id"]].append(entry)
+            controllers[entry["actor"]][entry["target"]["resource"]].append(_review_scope(entry))
+            boundaries.update(entry[key] for key in ("starts", "expires") if start < entry[key] < end)
+        elif entry["kind"] == "operator-write":
+            operators[entry["audit-id"]].append(_review_scope(entry))
+    review = {"controller_scopes": controllers, "operator_scopes": operators, "groups": []}
+    if total == 0 and not verified:
+        return review
 
     def read(query, start, end, *, aggregate=False):
         return logs_insights.query(aws, region=region, log_group=group, start=start, end=end,
                                    expression=query, aggregate=aggregate, timeout_seconds=240)
 
-    matched = _count_controller_writes(read, expression, window, controllers, total) if controllers else 0
-    verified_ids = set()
-    for row in verified:
-        audit_id = row["audit_id"]
-        if audit_id in verified_ids:
-            raise CollectionError("verified writes have a duplicate audit ID")
-        verified_ids.add(audit_id)
+    # Keep the actual object name, including for groups without a reviewed scope.
+    # No group spans the start or end of a controller scope.
+    expression += _NON_ANONYMOUS_WRITES
+    query = expression + "\n| stats count(*) as count by " + ", ".join(_WRITE_FIELDS)
+    bounds = sorted(boundaries)
+    counts = [_write_counts(read, query, first, last) for first, last in pairwise(bounds)]
+    if sum(sum(part.values()) for part in counts) != total:
+        raise CollectionError("grouped write counts disagree with the non-anonymous write total")
+
+    # Pull each exact event out of its aggregate so policy can evaluate it independently.
+    groups = review["groups"]
+    for row in _exact_writes(read, expression, window, operators, verified):
         try:
-            at = fmt(parse_time(int(row["timestamp_ms"]) // 1000))
-            if not _controller_matches(controllers, row, at):
-                matched += 1
+            timestamp = parse_time(int(row["timestamp_ms"]) // 1000)
+            at = fmt(timestamp)
         except (KeyError, ValueError, OverflowError, OSError):
-            raise CollectionError("verified writes lack a usable timestamp or target") from None
-    operator_ids = list(operators)
-    for offset in range(0, len(operator_ids), 200):
-        audit_ids = operator_ids[offset:offset + 200]
-        query = (expression + _AUTHENTICATED_WRITES + f"\n| filter e.auditID in {json.dumps(audit_ids)}"
-                 + "\n| fields e.auditID as audit_id, toMillis(@timestamp) as timestamp_ms"
-                 + "\n| display audit_id, timestamp_ms, " + ", ".join(_WRITE_FIELDS))
-        rows = read(query, window["start"], window["end"])["rows"]
-        seen = set()
-        for row in rows:
-            audit_id = row.get("audit_id")
-            if audit_id not in audit_ids or audit_id in seen:
-                raise CollectionError("operator write evidence contains an unexpected or repeated audit ID")
-            seen.add(audit_id)
-            try:
-                at = fmt(parse_time(int(row["timestamp_ms"]) // 1000))
-                if (audit_id not in verified_ids
-                        and any(_write_matches(entry, row, at) for entry in operators[audit_id])
-                        and not _controller_matches(controllers, row, at)):
-                    matched += 1
-            except (KeyError, ValueError, OverflowError, OSError):
-                raise CollectionError("operator write evidence lacks a usable timestamp or target") from None
-    if matched > total:
-        raise CollectionError("reviewed write count exceeds the authenticated write total")
-    return matched
+            raise CollectionError("individual write evidence lacks a usable timestamp") from None
+        if not start <= at < end:
+            raise CollectionError("individual write occurred outside the audit window")
+        part = counts[bisect_right(bounds, at) - 1]
+        key = _write_key(row)
+        if part.get(key, 0) <= 0:
+            raise CollectionError("individual write could not be reconciled with its group")
+        part[key] -= 1
+        event = _write_group(row, at, fmt(timestamp + timedelta(seconds=1)), 1)
+        event["audit_id"] = row["audit_id"]
+        if "lifecycle" in row:
+            event["lifecycle"] = row["lifecycle"]
+        groups.append(event)
+    for (first, last), part in zip(pairwise(bounds), counts, strict=True):
+        groups.extend(_write_group(dict(zip(_WRITE_FIELDS, key, strict=True)), first, last, count)
+                      for key, count in part.items() if count)
+    return review
 
 
 def binding_changes(aws, region, group, window, events, count, entries, *, selection=None):

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 from collectors.aws import cluster_activity, namespace_cleanup, zoa
 from lib.day_window import parse_time
 
-TOTALS = {"approved_writes": 0, "kubernetes_writes": 0, "zoa_identity_writes": 0, "namespace_cleanup_writes": 0,
+TOTALS = {"kubernetes_writes": 0, "zoa_identity_writes": 0, "namespace_cleanup_writes": 0,
           **json.loads((FOLDER / "fixtures" / "pass.json").read_text())["regions"][0]["clusters"][0]["audit"]["totals"]}
 ACTIVITY = {"writes": 2, "iam_writes": 1, "unattributed_writes": 1, "sensitive_writes": 1}
 SENTINEL = "synthetic-unexpected-record-body"
@@ -51,6 +51,9 @@ elif operation == ("logs", "start-query"):
     if "display audit_id" in ql:
         assert mode == "zoa-link" and "filter write = 1" in ql
         result = {"queryId": "zoa-query"}
+    elif "stats count(*) as count by actor_id" in ql:
+        assert "object_name" in ql
+        result = {"queryId": "groups-query"}
     else:
         assert "stats " in ql and "bin(1h)" in ql
         result = {"queryId": "test-query"}
@@ -62,10 +65,16 @@ elif operation == ("logs", "get-query-results") and "zoa-query" in args:
               dict(event, audit_id="late-audit-id", received_at=f"{day}T01:10:15Z")]
     result = {"status": "Complete", "statistics": {"recordsMatched": 2},
               "results": [[{"field": key, "value": value} for key, value in item.items()] for item in events]}
+elif operation == ("logs", "get-query-results") and "groups-query" in args:
+    target = {"api_group": "apps", "resource": "deployments", "object_namespace": "example",
+              "object_name": "example-server", "subresource": "", "verb": "patch",
+              "interactive": "0", "node_authenticated": "0", "impersonated_user": "", "count": "1"}
+    groups = [dict(target, actor_id="kubernetes:example"), dict(target, actor_id="")]
+    result = {"status": "Complete", "statistics": {"recordsMatched": 2},
+              "results": [[{"field": key, "value": value} for key, value in item.items()] for item in groups]}
 elif operation == ("logs", "get-query-results"):
     assert args[args.index("--query-id") + 1] == "test-query"
     counters = json.loads(os.environ["FIXTURE_TOTALS"])
-    counters.pop("approved_writes")
     day = datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
     hours = range(1, 24) if mode == "missing-hour" else range(24)
     rows = []
@@ -127,6 +136,10 @@ class AuditCollector(unittest.TestCase):
         self.assertEqual(len(audit["positive_hours"]), 24)
         self.assertEqual(audit["missing_hours"], [])
         self.assertEqual(audit["totals"], {**TOTALS, **ACTIVITY})
+        groups = audit["write_review"]["groups"]
+        self.assertEqual(sum(group["count"] for group in groups), 2)
+        self.assertEqual(groups[0]["target"]["name"], "example-server")
+        self.assertEqual(groups[1]["actor"], "")
 
     def test_missing_hour_is_recorded_separately_from_observed_activity(self):
         audit = self.collect("missing-hour")["audit"]
@@ -145,7 +158,7 @@ class AuditCollector(unittest.TestCase):
         self.assertFalse(first["execution"]["approver_recorded"])
         self.assertIsNone(late["execution"])
         self.assertIn("time", late["problem"])
-        self.assertEqual(audit["totals"]["approved_writes"], 0)
+        self.assertTrue(all("lifecycle" not in group for group in audit["write_review"]["groups"]))
 
     def test_denied_query_keeps_coverage_unknown(self):
         cluster = self.collect("access-denied")
@@ -159,11 +172,11 @@ class AuditCollector(unittest.TestCase):
 
 
 class ReviewedWrites(unittest.TestCase):
-    def test_counts_only_exact_targets_within_their_scope_and_deduplicates_an_operator_match(self):
+    def test_separates_individual_events_from_their_group_without_double_counting(self):
         start, cutoff, end = ("2026-12-07T00:00:00Z", "2026-12-07T12:00:00Z", "2026-12-08T00:00:00Z")
         window = {"start": start, "end": end}
         actor = "kubernetes:system:serviceaccount:test:example"
-        scope = {"kind": "controller-write", "actor": actor, "starts": start, "expires": cutoff,
+        scope = {"id": "controller", "kind": "controller-write", "actor": actor, "starts": start, "expires": cutoff,
                  "verbs": ["update"], "target": {"api-group": "coordination.k8s.io", "resource": "leases",
                                                 "subresource": "", "namespace": "test", "name": "leader"}}
         base = {"actor_id": actor, "impersonated_user": "", "verb": "update", "interactive": "0",
@@ -174,28 +187,38 @@ class ReviewedWrites(unittest.TestCase):
             return {"rows": [dict(row) for row in rows],
                     "statistics": {"recordsMatched": sum(int(row.get("count", 1)) for row in rows)}}
 
-        present = dict(base, reviewed_name="leader", count="3")
-        different_target = dict(present, reviewed_name="unreviewed", count="1")
+        present = dict(base, object_name="leader", count="3")
+        different_target = dict(present, object_name="unreviewed", count="1")
         outside_window = dict(present, count="2")
         early = datetime.fromisoformat(start).timestamp() * 1000
         late = datetime.fromisoformat(cutoff).timestamp() * 1000
         duplicates_controller = dict(base, object_name="leader", audit_id="10", timestamp_ms=str(int(early)))
         reviewed_operator = dict(base, object_name="leader", audit_id="20", timestamp_ms=str(int(late)))
-        independently_verified = dict(base, object_name="unreviewed", audit_id="30", timestamp_ms=str(int(early)))
-        entries = [scope, dict(scope, kind="operator-write", expires=end, **{"audit-id": "10"}),
-                   dict(scope, kind="operator-write", expires=end, **{"audit-id": "20"})]
+        independently_verified = dict(base, object_name="unreviewed", audit_id="30", timestamp_ms=str(int(early)),
+                                      lifecycle={"kind": "temporary-access", "audit_id": "grant"})
+        entries = [scope, dict(scope, id="first", kind="operator-write", expires=end, **{"audit-id": "10"}),
+                   dict(scope, id="second", kind="operator-write", expires=end, **{"audit-id": "20"})]
 
         with patch.object(cluster_activity.logs_insights, "query") as query:
             query.side_effect = [result(present, different_target), result(outside_window),
                                  result(duplicates_controller, reviewed_operator)]
-            count = cluster_activity.approved_writes(
+            evidence = cluster_activity.collect_writes(
                 object(), "us-east-1", "group", window, "fields @timestamp", 6, entries,
-                verified=[duplicates_controller, reviewed_operator, independently_verified])
+                verified=[duplicates_controller, independently_verified])
 
-        self.assertEqual(count, 5)
+        groups = evidence["groups"]
+        self.assertEqual(sum(group["count"] for group in groups), 6)
+        individual = {group["audit_id"]: group for group in groups if "audit_id" in group}
+        self.assertEqual(set(individual), {"10", "20", "30"})
+        self.assertTrue(all(group["count"] == 1 for group in individual.values()))
+        self.assertEqual(individual["30"]["lifecycle"], independently_verified["lifecycle"])
+        self.assertEqual(individual["20"]["start"], cutoff)
+        self.assertEqual([(group["start"], group["count"]) for group in groups if "audit_id" not in group],
+                         [(start, 2), (cutoff, 1)])
+        self.assertEqual(evidence["controller_scopes"][actor]["leases"][0]["id"], "controller")
         first, second, exact = [call.kwargs for call in query.call_args_list]
         self.assertEqual((first["start"], first["end"], second["start"], second["end"]), (start, cutoff, cutoff, end))
-        self.assertIn("reviewed_name", first["expression"])
+        self.assertIn("object_name", first["expression"])
         self.assertNotIn(actor, first["expression"])
         self.assertIn('filter e.auditID in ["10", "20"]', exact["expression"])
 
@@ -233,3 +256,6 @@ class ReviewedWrites(unittest.TestCase):
         self.assertEqual(zoa._temporary_pair([create, dict(delete, uid="recreated-uid")], actor, granted, revoked), [])
         self.assertEqual(zoa._temporary_pair(
             [create, dict(delete, received_at="2026-12-07T01:10:06Z")], actor, granted, revoked), [])
+        self.assertEqual(zoa._temporary_pair([create, delete], actor, granted, revoked, after_grant=True), [])
+        job = dict(create, completed_at="2026-12-07T01:10:03Z")
+        self.assertEqual(zoa._temporary_pair([job, delete], actor, granted, revoked, after_grant=True), [job, delete])
