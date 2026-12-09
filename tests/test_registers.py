@@ -114,6 +114,16 @@ class RegisterValidation(unittest.TestCase):
             record = entry_points(dns=dns)
             self.assertEqual(validate("entry-points", yaml.safe_dump(record)), record)
 
+    def test_entry_points_accept_explicit_expiring_protection_exceptions_and_writer_assignments(self):
+        role = f"arn:aws:iam::{'1' * 12}:role/example-writer"
+        writer = {"route": "metrics", "role": role, "tenant": "example-tenant"}
+        exception = {"reason": "Temporary integration test endpoint", "expires": "2026-04-04"}
+        record = entry_points(**{"dos-exception": exception, "telemetry-writers": [writer]})
+        self.assertEqual(validate("entry-points", yaml.safe_dump(record)), record)
+        record["scopes"][0]["entries"][0]["telemetry-writers"].append({**writer, "tenant": "other-tenant"})
+        with self.assertRaisesRegex(RegisterError, "duplicate writer assignments"):
+            validate("entry-points", yaml.safe_dump(record))
+
     def test_duplicate_scopes_and_equivalent_named_path_selectors_are_rejected(self):
         record = network_paths()
         scope, = record["scopes"]

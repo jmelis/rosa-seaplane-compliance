@@ -133,6 +133,42 @@
           "type": "string",
           "format": "date"
         },
+        "dos-exception": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "expires"],
+          "properties": {
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "expires": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        },
+        "telemetry-writers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["route", "role", "tenant"],
+            "properties": {
+              "route": {
+                "enum": ["metrics", "logs"]
+              },
+              "role": {
+                "type": "string",
+                "pattern": "^arn:[a-z0-9-]+:iam::[0-9]{12}:role/[A-Za-z0-9/_+=,.@-]+$"
+              },
+              "tenant": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,150}$"
+              }
+            }
+          }
+        },
         "dns": {
           "type": "object",
           "additionalProperties": false,

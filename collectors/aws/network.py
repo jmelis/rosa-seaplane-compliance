@@ -54,16 +54,21 @@ def iam_routes(spec):
     return {"iam": authenticated, "other": other}
 
 
-def deployed_routes(aws, region, api, stage):
+def stage_export(aws, region, api, stage):
+    """Read the OpenAPI definition for the deployment serving a REST stage."""
     canary = stage.get("canarySettings") or {}
     if canary.get("percentTraffic", 0) > 0 and canary.get("deploymentId") != stage["deploymentId"]:
-        raise CollectionError("canary deployment authentication is unverified")
+        raise CollectionError("the stage also serves a different canary deployment")
     with TemporaryDirectory() as directory:
         path = Path(directory) / "stage.json"
         read(aws, region, "apigateway", "get-export", "--rest-api-id", api,
              "--stage-name", stage["stageName"], "--export-type", "oas30",
              "--parameters", "extensions=apigateway", str(path))
-        return iam_routes(json.loads(path.read_text()))
+        return json.loads(path.read_text())
+
+
+def deployed_routes(aws, region, api, stage):
+    return iam_routes(stage_export(aws, region, api, stage))
 
 
 def domain_mappings(aws, region, problems):

@@ -10,13 +10,20 @@ The [event window](../lib/day_window.py) includes the start of the selected UTC 
 |---|---|---|
 | AWS IAM | [iam.py](../collectors/aws/iam.py) | Credential reports, users’ access keys, root key presence and last-use records |
 | AWS IAM policy metadata | [iam_policy.py](../collectors/aws/iam_policy.py) | Direct administrator grants, action exclusions, trust policies and configured session duration |
+| AWS IAM service activity | [iam_access.py](../collectors/aws/iam_access.py) | Role and user inventory, paginated last-access reports, and configured unused-access findings |
 | AWS CloudTrail | [cloudtrail.py](../collectors/aws/cloudtrail.py) | Regional event samples for a key or the root user, with counts and search coverage |
+| AWS role sessions | [sts_activity.py](../collectors/aws/sts_activity.py) | Regional and global session issuance, caller identity, session lifetime and scan coverage |
 | AWS CodePipeline | [codepipeline.py](../collectors/aws/codepipeline.py) | Pipeline executions and applied revisions |
 | AWS CloudWatch Logs Insights | [logs_insights.py](../collectors/aws/logs_insights.py) | Completed query rows and scan statistics for one approved log group and time window |
 | AWS CloudWatch metrics | [metric_counts.py](../collectors/aws/metric_counts.py) | Daily request and ingestion counts for a complete UTC window |
 | GitHub and Prow | [commits.py](../collectors/github/commits.py), [repository.sh](../collectors/github/repository.sh), [prow_tide_gate.py](../collectors/github/prow_tide_gate.py) | Merged commits, ancestry comparisons, PR reviews, required statuses, branch protection and Tide configuration |
 | Baseline registers | [registers.py](../collectors/github/registers.py) | Active entries, expiry status, declared scope and file provenance at a pinned private GitHub revision |
 | AWS network configuration | [network.py](../collectors/aws/network.py) | Public REST API stages and domain mappings, security-group rules, and VPC gateway endpoint routes and policies |
+| Public endpoint protections | [dos.py](../collectors/aws/dos.py) | Public stages, load balancers and content distributions, with rate and managed protection settings |
+| Telemetry ingress | [telemetry.py](../collectors/aws/telemetry.py) | Deployed write-route authentication, resource policy role bounds and tenant routing |
+| Platform sign-in | [sign_in_paths.py](../collectors/aws/sign_in_paths.py), [ui_authentication.py](../collectors/ui_authentication.py) | Deployed federation and listener actions, plus UI authentication configured in Helm |
+| Dependency updates | [dependency_updates.py](../collectors/github/dependency_updates.py) | Dependency inventory, updater configuration and pull request history |
+| Infrastructure policy | [iac_configuration.py](../collectors/iac_configuration.py), [iac_gate.py](../collectors/github/iac_gate.py) | Pinned Terraform and chart inputs, rendered workloads, and required merge checks |
 | AWS Certificate Manager | [acm.py](../collectors/aws/acm.py) | Attached certificate inventory, expiration, and managed renewal status |
 | AWS storage encryption | [storage_encryption.py](../collectors/aws/storage_encryption.py) | EBS encryption defaults and volume settings, and the KMS key class for DynamoDB tables |
 | AWS DynamoDB | [dynamodb.py](../collectors/aws/dynamodb.py) | Regional table inventory and table metadata for encryption and resilience checks |
@@ -46,6 +53,17 @@ for check consumers. Entry-point DNS settings give the expected custom hostnames
 Gateway default endpoint may serve traffic. Apply entries only within their declared scope and retain
 `provenance` with the result. An entry with an `expires` date stops authorizing the resource or path
 at midnight UTC on that date.
+
+Additional reviewed records use these fields and files in the private register directory.
+
+- An entry point can carry a `dos-exception` with a reason and UTC expiry. A telemetry entry can
+  list `telemetry-writers` with the route, exact role ARN and assigned tenant for each writer.
+- `iam-activity.yaml` declares audit-log reader roles per account and records time-bounded
+  session paths by stable role and actor ID. It can also record unused-permission exceptions.
+- `identity-providers.yaml` records approved federation providers, UI group mappings and the
+  identity provider's evidence for group restrictions on the log UI client.
+- `iac-exceptions.yaml` records reviewed infrastructure policy exceptions by repository, rule,
+  subject and expiry.
 
 [The network evidence builder](../collectors/network_baseline.py) uses `entry-points` for
 [`network-exposure`](../checks/network-exposure/check.yaml) and `network-paths` for

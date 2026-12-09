@@ -13,7 +13,8 @@ from collectors.github.commits import GhError, SHA_RE, branch_sha
 from collectors.runtime import CollectionError
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "registers/schema"
-REGISTERS = ("entry-points", "network-paths", "cluster-activity", "secret-rotation")
+REGISTERS = ("entry-points", "network-paths", "cluster-activity", "secret-rotation", "iam-activity",
+             "identity-providers", "iac-exceptions")
 
 
 class RegisterError(CollectionError):
@@ -89,11 +90,23 @@ def validate(name, text):
                     if f"/blob/{version}/" not in entry["source-reference"]:
                         raise RegisterError("the ZOA binding source must reference the reviewed action revision")
                 continue
+            if name == "iam-activity":
+                if entry["expires"] <= entry["starts"]:
+                    raise RegisterError("IAM activity has a reversed or empty approval window")
+                continue
             if name == "entry-points":
                 resource = entry["resource"]
                 if resource["type"] not in row["resource-types"]:
                     raise RegisterError(f"{name} entry has a resource type outside the declared scope")
+                writers = entry.get("telemetry-writers", [])
+                if len({(writer["route"], writer["role"]) for writer in writers}) != len(writers):
+                    raise RegisterError("a telemetry route has duplicate writer assignments")
                 selector = (resource["type"], resource["name"])
+            elif name == "identity-providers":
+                selector = (entry["kind"], entry.get("protocol"), entry.get("name"),
+                            entry.get("application"), entry.get("issuer"), entry.get("client-id"))
+            elif name == "iac-exceptions":
+                selector = (entry["repository"], entry["rule"], entry["name"])
             elif name == "network-paths":
                 source = _endpoint(entry["source"], row["account"])
                 destination = _endpoint(entry["destination"], row["account"])
@@ -136,14 +149,22 @@ class RegisterReader:
         except (GhError, OSError, CollectionError, ValueError, AttributeError, TypeError):
             raise RegisterError(f"could not pin register branch {self.branch}") from None
 
-    def read(self, name, *, environment, today=None):
-        """Return entries and provenance for this environment. Cluster approvals use event-time validity."""
+    def read(self, name, *, environment, today=None, optional=False):
+        """Return entries and provenance, or None for a verified absent optional file."""
         if name not in REGISTERS:
             raise RegisterError("unknown baseline register")
         path = f"{self.directory}/{name}.yaml"
         try:
-            response = self.gh.api(f"{self.repo}/contents/{quote(path)}?ref={self.revision}",
-                                   "-H", "Accept: application/vnd.github.object+json")
+            try:
+                response = self.gh.api(f"{self.repo}/contents/{quote(path)}?ref={self.revision}",
+                                       "-H", "Accept: application/vnd.github.object+json")
+            except GhError as error:
+                if optional and "HTTP 404" in str(error):
+                    contents = self.gh.api(f"{self.repo}/contents/{quote(self.directory)}?ref={self.revision}")
+                    if (isinstance(contents, list) and len(contents) < 1000
+                            and all(isinstance(item.get("path"), str) and item["path"] != path for item in contents)):
+                        return None
+                raise
             blob = response.get("sha")
             if response.get("type") != "file" or response.get("path") != path or not _sha(blob):
                 raise RegisterError(f"invalid GitHub file response for {name}.yaml")
@@ -169,6 +190,10 @@ class RegisterReader:
                     # These approvals are matched against the audit event time, including on backfills.
                     active.append({**entry, "environment": environment, "account": account, "region": region,
                                    "cluster": row["cluster"]})
+                    continue
+                if name == "iam-activity":
+                    # Consumers compare the approval window with their evidence timestamp.
+                    active.append({**entry, "environment": environment, "account": account, "region": region})
                     continue
                 cutoff = entry.get("expires")
                 if cutoff and today >= date.fromisoformat(cutoff):
