@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -259,3 +260,33 @@ class ReviewedWrites(unittest.TestCase):
         self.assertEqual(zoa._temporary_pair([create, delete], actor, granted, revoked, after_grant=True), [])
         job = dict(create, completed_at="2026-12-07T01:10:03Z")
         self.assertEqual(zoa._temporary_pair([job, delete], actor, granted, revoked, after_grant=True), [job, delete])
+
+    def test_async_cleanup_requires_the_jobs_secret_reference_and_owner_uid(self):
+        granted = parse_time("2026-12-07T01:10:01Z")
+        revoked = parse_time("2026-12-07T01:10:10Z")
+        actor = "iam:example-executor"
+        by_target = defaultdict(list)
+
+        def write(audit_id, verb, uid, second, **fields):
+            at = f"2026-12-07T01:10:{second:02d}Z"
+            return dict(audit_id=audit_id, verb=verb, uid=uid, actor_id=actor, impersonated_user="",
+                        received_at=at, completed_at=at, **fields)
+
+        job = write("job-create", "create", "job-uid", 3, service_account="zoa-exec-example",
+                    credential_secret="zoa-creds-example")
+        job_delete = write("job-delete", "delete", "job-uid", 5)
+        secret = write("secret-create", "create", "", 2)
+        secret_delete = write("secret-delete", "delete", "", 4)
+        by_target["jobs", "zoa-jobs", "zoa-example"] = [job, job_delete]
+        by_target["secrets", "zoa-jobs", "zoa-creds-example"] = [secret, secret_delete]
+        early = write("early-pod", "delete", "early-uid", 4, owner_name="zoa-example")
+        pod = write("pod", "delete", "pod-uid", 6, owner_name="zoa-example")
+        pods = defaultdict(list, {"job-uid": [early, pod], "other-uid": [pod]})
+
+        def verified():
+            return zoa._async_job_resources(by_target, pods, actor, "example", "zoa-exec-example",
+                                            granted, revoked, revoked)
+
+        self.assertEqual(verified(), [job, job_delete, pod, secret, secret_delete])
+        by_target["jobs", "zoa-jobs", "zoa-example"] = [dict(job, credential_secret="other"), job_delete]
+        self.assertEqual([row["audit_id"] for row in verified()], ["job-create", "job-delete", "pod"])

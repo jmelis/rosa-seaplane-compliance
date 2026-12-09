@@ -137,9 +137,9 @@ Match namespace cleanup
 and garbage collection during teardown to the deletion and finalization of the same namespace UID.
 For ZOA writes, look up the execution ID from the authenticated or impersonated service account and
 record the matching Trusted Action, application revision, cluster and execution time in private
-evidence. Verify temporary roles, service accounts and Jobs against the reviewed rules and the
-audited execution lifecycle. TokenReview and SubjectAccessReview are audit events whose responses leave
-no stored object.
+evidence. Verify temporary roles, service accounts, Jobs, credential Secrets and Job pod cleanup
+against the reviewed rules and the audited execution lifecycle. TokenReview and SubjectAccessReview
+are audit events whose responses leave no stored object.
 
 **Test** Flag unexplained human or undeclared writes, including RBAC, service account and Secret changes.
 Scope controller exceptions by the actor, resource and namespace, including the kube-applier's declared
