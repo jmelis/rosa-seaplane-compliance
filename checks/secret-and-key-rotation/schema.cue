@@ -21,6 +21,15 @@ regions: [...{
 		name:          string
 		enabled:       null | bool
 		next_rotation: null | string
+		external_rotation?: {
+			current_version_id: null | string
+			record: null | {
+				version_id:       string
+				rotated_at:       string
+				next_rotation:    string
+				issuer_reference: string
+			}
+		}
 		expectation?: {
 			id:     string
 			method: "aws-schedule" | "derived" | "external" | "configuration" | "retired-fixture"

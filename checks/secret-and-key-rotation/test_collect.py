@@ -5,7 +5,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from collectors.aws.client import AwsError
-from collectors.aws.credential_rotation import rotation_settings
+from collectors.aws.credential_rotation import current_secret_version, rotation_settings
+from collectors.runtime import CollectionError
 
 REGION = "us-east-1"
 
@@ -25,6 +26,7 @@ class FakeAws:
             "external": {"KeyManager": "CUSTOMER", "Origin": "EXTERNAL"},
         }
         self.details = {"KeyId": "eligible", "KeyRotationEnabled": True, "NextRotationDate": "2026-04-04T00:00:00Z"}
+        self.versions = {"a" * 36: ["AWSPREVIOUS"], "b" * 36: ["AWSCURRENT"]}
         self.secret_error = False
         self.calls = []
 
@@ -37,6 +39,9 @@ class FakeAws:
             if self.secret_error:
                 raise AwsError("denied")
             return {"SecretList": self.secrets}
+        if op == "describe-secret":
+            assert args[:2] == ("--secret-id", "example-off") and args[2] == "--query"
+            return {"Name": "example-off", "VersionIdsToStages": self.versions}
         identifier = args[-1]
         if op == "describe-key":
             return {"KeyMetadata": {**KEY_METADATA, "KeyId": identifier, "Arn": f"arn:example:{identifier}",
@@ -75,3 +80,10 @@ class RotationMetadata(unittest.TestCase):
         self.assertIsNone(result["secrets_listed"])
         self.assertFalse(result["keys"][0]["enabled"])
         self.assertEqual(result["problems"], ["Secrets Manager metadata inventory could not be read"])
+
+    def test_external_evidence_reads_only_the_unique_current_version_metadata(self):
+        self.assertEqual(current_secret_version(self.aws, REGION, "example-off"), "b" * 36)
+        self.assertEqual([operation for _, operation, _ in self.aws.calls], ["describe-secret"])
+        self.aws.versions["a" * 36] = ["AWSCURRENT"]
+        with self.assertRaisesRegex(CollectionError, "unique current secret version"):
+            current_secret_version(self.aws, REGION, "example-off")

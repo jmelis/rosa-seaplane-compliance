@@ -657,6 +657,8 @@ values.
 **Test** Reconcile credentials with the private register. Flag unregistered credentials, disabled or
 overdue rotation, certificate expiry, and secret material placed directly in workload configuration.
 Link a derived secret to the source credential's schedule and verify that rotation refreshes it.
+For externally rotated credentials, match the reviewed issuer record to the current secret version and
+check the next rotation deadline. Treat a missing record or an unmatched version as incomplete.
 Require a reviewed exception for credentials that cannot rotate.
 
 ### `security-services-enabled`

@@ -146,6 +146,21 @@ class RegisterValidation(unittest.TestCase):
         self.assertEqual(entry["cluster"], "fixture-cluster")
         self.assertEqual(entry["expires"], "2026-04-03T00:00:00Z")
 
+    def test_rotation_record_binds_an_external_credential_to_its_version_and_deadline(self):
+        receipt = {"version-id": "a" * 36, "rotated-at": "2026-02-01T00:00:00Z",
+                   "next-rotation": "2027-02-01T00:00:00Z", "issuer-reference": "https://issuer.example.com/records/123"}
+        entry = {"id": "external-secret", "name": "external-secret", "method": "external",
+                 "source-reference": REFERENCE, "rotation-record": receipt}
+        record = {"version": 1, "scopes": [{**SCOPE, "entries": [entry]}]}
+        self.assertEqual(validate("secret-rotation", yaml.safe_dump(record)), record)
+        entry["method"] = "configuration"
+        with self.assertRaisesRegex(RegisterError, "schema violation"):
+            validate("secret-rotation", yaml.safe_dump(record))
+        entry["method"] = "external"
+        receipt["next-rotation"] = receipt["rotated-at"]
+        with self.assertRaisesRegex(RegisterError, "deadline must follow"):
+            validate("secret-rotation", yaml.safe_dump(record))
+
 
 class BaselineProvenance(unittest.TestCase):
     def setUp(self):

@@ -58,6 +58,49 @@ test_missing_required_schedule_and_external_evidence_are_distinct if {
 	endswith(incomplete, "[rule: rotation.evidence-unverified]")
 }
 
+external(current, rotated, next_rotation) := {
+	"name": "external-secret",
+	"enabled": null,
+	"next_rotation": null,
+	"expectation": {"method": "external"},
+	"external_rotation": {
+		"current_version_id": current,
+		"record": {
+			"version_id": "example-version",
+			"rotated_at": rotated,
+			"next_rotation": next_rotation,
+			"issuer_reference": "https://issuer.example.com/records/123",
+		},
+	},
+}
+
+test_current_external_rotation_record_passes if {
+	item := external("example-version", "2026-02-01T00:00:00Z", "2027-02-01T00:00:00Z")
+	result := deny with input as sample([], [item], [])
+	count(result) == 0
+}
+
+test_external_rotation_record_for_current_version_can_confirm_an_overdue_rotation if {
+	item := external("example-version", "2025-02-01T00:00:00Z", "2026-02-01T00:00:00Z")
+	result := deny with input as sample([], [item], [])
+	count(result) == 1
+	some msg in result
+	endswith(msg, "[rule: rotation.overdue]")
+}
+
+test_external_rotation_with_unproven_current_version_or_invalid_time_is_incomplete if {
+	every item in [
+		external(null, "2026-02-01T00:00:00Z", "2027-02-01T00:00:00Z"),
+		external("different-version", "2026-02-01T00:00:00Z", "2027-02-01T00:00:00Z"),
+		external("example-version", "2026-03-02T00:00:00Z", "2027-03-02T00:00:00Z"),
+	] {
+		messages := deny with input as sample([], [item], [])
+		count(messages) == 1
+		some msg in messages
+		endswith(msg, "[rule: rotation.evidence-unverified]")
+	}
+}
+
 test_retired_fixture_must_be_absent if {
 	item := object.union(secret, {"expectation": {"method": "retired-fixture"}})
 	result := deny with input as sample([key], [item], [])

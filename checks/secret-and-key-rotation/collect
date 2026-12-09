@@ -7,12 +7,22 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from collectors.aws.client import Aws
-from collectors.aws.credential_rotation import rotation_settings
+from collectors.aws.credential_rotation import READ_ERRORS, current_secret_version, rotation_settings
 from collectors.github.commits import Gh
 from collectors.github.registers import RegisterError, RegisterReader
 from collectors.runtime import run
 from lib.day_window import fmt
 from tool import environment
+
+
+def external_rotation(aws, region, name, expectation):
+    try:
+        current = current_secret_version(aws, region, name)
+    except READ_ERRORS:
+        current = None
+    record = expectation.get("rotation-record")
+    return {"current_version_id": current,
+            "record": {key.replace("-", "_"): value for key, value in record.items()} if record else None}
 
 
 def collect(target):
@@ -38,6 +48,8 @@ def collect(target):
                         secret["expectation"] = {"id": row["id"], "method": row["method"]}
                         if row["method"] == "derived":
                             secret["expectation"]["source_name"] = sources.get(row["source-id"])
+                        elif row["method"] == "external":
+                            secret["external_rotation"] = external_rotation(aws, region["region"], secret["name"], row)
     return {"check": os.environ["RSC_CHECK"], "target": target, "collected_at": collected_at,
             "rotation_register": register["provenance"] if register else None, "regions": regions}
 

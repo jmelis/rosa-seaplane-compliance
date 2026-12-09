@@ -100,6 +100,22 @@ def secret_rotation(aws, region, evidence):
         evidence["secrets"].append({"name": name, "enabled": enabled, "next_rotation": next_rotation})
 
 
+def current_secret_version(aws, region, name):
+    """Resolve the current version from metadata, without retrieving its value."""
+    metadata = aws.call("secretsmanager", "describe-secret", "--region", region, "--secret-id", name,
+                        "--query", "{Name:Name, VersionIdsToStages:VersionIdsToStages}", region=region)
+    versions = metadata["VersionIdsToStages"]
+    if metadata["Name"] != name or not isinstance(versions, dict):
+        raise CollectionError("unverified secret identity or version metadata")
+    if any(not isinstance(stages, list) or not all(isinstance(stage, str) for stage in stages)
+           for stages in versions.values()):
+        raise CollectionError("invalid secret version labels")
+    current = [version for version, stages in versions.items() if "AWSCURRENT" in stages]
+    if len(current) != 1 or not 32 <= len(current[0]) <= 64:
+        raise CollectionError("could not identify a unique current secret version")
+    return current[0]
+
+
 def rotation_settings(aws, region):
     evidence = {"region": region, "keys_listed": None, "secrets_listed": None, "keys": [],
                 "secrets": [], "problems": []}

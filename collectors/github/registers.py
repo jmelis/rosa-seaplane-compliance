@@ -72,6 +72,10 @@ def validate(name, text):
             scheduled = {entry["id"] for entry in row["entries"] if entry["method"] == "aws-schedule"}
             if any(entry["source-id"] not in scheduled for entry in row["entries"] if entry["method"] == "derived"):
                 raise RegisterError("a derived secret must reference an AWS rotation schedule in the same scope")
+            for entry in row["entries"]:
+                rotation = entry.get("rotation-record")
+                if rotation and rotation["next-rotation"] <= rotation["rotated-at"]:
+                    raise RegisterError("an external rotation deadline must follow the issuer's rotation time")
         selectors = set()
         for entry in row["entries"]:
             if entry["id"] in ids:
