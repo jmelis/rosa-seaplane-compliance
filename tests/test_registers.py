@@ -67,7 +67,7 @@ class GitHub:
         }
         self.calls = []
 
-    def api(self, endpoint):
+    def api(self, endpoint, *args):
         key = endpoint.removeprefix(self.repo).lstrip("/")
         self.calls.append(key)
         if key not in self.responses:
@@ -188,6 +188,18 @@ class BaselineProvenance(unittest.TestCase):
         del self.gh.responses[f"contents/{PATH}?ref={HEAD}"]
         with self.assertRaisesRegex(RegisterError, "could not read entry-points.yaml at the pinned revision"):
             self.read()
+
+    def test_reads_large_register_from_the_pinned_files_blob(self):
+        path = f"contents/{PATH}?ref={HEAD}"
+        old = self.gh.responses[path]
+        self.gh.responses[path] = {**old, "encoding": "none", "content": ""}
+        self.gh.responses[f"git/blobs/{BLOB}"] = {"sha": BLOB, "encoding": "base64", "content": old["content"]}
+
+        result = self.read()
+
+        self.assertEqual(result["entries"][0]["id"], "platform-api")
+        self.assertEqual(result["provenance"]["blob"], BLOB)
+        self.assertEqual(self.gh.calls[-2:], [path, f"git/blobs/{BLOB}"])
 
     def test_public_repository_is_incomplete(self):
         self.gh.responses[""]["visibility"] = "public"

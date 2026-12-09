@@ -138,11 +138,16 @@ class RegisterReader:
             raise RegisterError("unknown baseline register")
         path = f"{self.directory}/{name}.yaml"
         try:
-            response = self.gh.api(f"{self.repo}/contents/{quote(path)}?ref={self.revision}")
+            response = self.gh.api(f"{self.repo}/contents/{quote(path)}?ref={self.revision}",
+                                   "-H", "Accept: application/vnd.github.object+json")
             blob = response.get("sha")
-            if (response.get("type") != "file" or response.get("path") != path
-                    or response.get("encoding") != "base64" or not _sha(blob)):
+            if response.get("type") != "file" or response.get("path") != path or not _sha(blob):
                 raise RegisterError(f"invalid GitHub file response for {name}.yaml")
+            # Contents omits inline data above 1 MB. Read the blob identified by the pinned file.
+            if response.get("encoding") == "none":
+                response = self.gh.api(f"{self.repo}/git/blobs/{blob}")
+            if response.get("sha") != blob or response.get("encoding") != "base64":
+                raise RegisterError(f"invalid GitHub file content for {name}.yaml")
             text = base64.b64decode(response["content"].replace("\n", ""), validate=True).decode("utf-8")
             record = validate(name, text)
             rows = [item for item in record["scopes"] if item["environment"] == environment]
